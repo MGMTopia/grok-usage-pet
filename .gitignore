@@ -11,6 +11,7 @@ skins-archive/
 tmp-v4gifqa/
 _qa_tmp/
 auth.json
+.credentials.json
 state.vscdb
 .cursor/
 *.db

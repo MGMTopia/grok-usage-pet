@@ -30,7 +30,7 @@ class PetViewModelTests(unittest.TestCase):
 
     def test_build_pools_handles_empty_snapshot(self) -> None:
         pools = build_pools(None)
-        self.assertEqual(set(pools), {"sg", "bot", "cm", "om", "cx"})
+        self.assertEqual(set(pools), {"sg", "bot", "cm", "om", "cx", "cl"})
         self.assertTrue(all(pool["remaining"] is None for pool in pools.values()))
         self.assertEqual(len(pools["cx"]["layers"]), 2)
         for key, meta in POOL_META.items():
@@ -66,6 +66,34 @@ class PetViewModelTests(unittest.TestCase):
         self.assertEqual(tip[1], "5小时 + 周额度")
         self.assertEqual(cx["tag"], "5h+周")
         self.assertEqual(tip[2], "19%  87%")
+
+    def test_claude_layers_match_codex_and_keep_model_detail(self) -> None:
+        pools = build_pools(
+            {
+                "claude": {
+                    "plan_type": "max",
+                    "primary": {"remaining_percent": 40.0, "resets_at": "2030-01-01T05:00:00Z"},
+                    "secondary": {"remaining_percent": 70.0, "resets_at": "2030-01-07T00:00:00Z"},
+                    "models": {"opus": {"remaining_percent": 55.0}},
+                    "extra_usage_percent": 12.0,
+                }
+            }
+        )
+        claude = pools["cl"]
+        self.assertEqual(claude["title"], "Claude")
+        self.assertEqual(claude["remaining"], 40.0)
+        self.assertEqual(format_pool_pct(claude), "40%  70%")
+        hour, week = claude["layers"]
+        self.assertEqual(hour["tone"], "light")
+        self.assertEqual(week["tone"], "dark")
+        self.assertIn("Opus 周 55%", claude["extra"])
+        self.assertIn("额外用量已用 12%", claude["extra"])
+        english = build_pools(
+            {"claude": {"models": {"opus": {"remaining_percent": 55.0}}, "extra_usage_percent": 12}},
+            language="en",
+        )["cl"]
+        self.assertIn("Opus weekly 55%", english["extra"])
+        self.assertIn("Extra usage 12% used", english["extra"])
 
     def test_cursor_money_values_accept_numeric_strings(self) -> None:
         monthly = {

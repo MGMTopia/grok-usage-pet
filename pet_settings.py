@@ -7,7 +7,7 @@ from localization import normalize_language
 SETTINGS_SCHEMA = 2
 SESSION_LAYOUT_KEYS = ("pinned", "expanded")
 QUOTA_MODULE_ID = "quota"
-QUOTA_SOURCE_IDS = ("sg", "bot", "cm", "om", "cx")
+QUOTA_SOURCE_IDS = ("sg", "bot", "cm", "om", "cx", "cl")
 DEFAULT_QUOTA_ENABLED = {key: True for key in QUOTA_SOURCE_IDS}
 CLOCK_MODULE_ID = "clock"
 CLOCK_SOURCE_IDS = ("time", "timer")

@@ -38,7 +38,7 @@ class SourceSmokeTests(unittest.TestCase):
         snap = pet.visual_smoke_snapshot()
         self.assertEqual(snap["status"], fetch_usage.STATUS_COMPLETE)
         self.assertIsNone(snap["errors"])
-        self.assertEqual(set(pet.build_pools(snap)), {"sg", "bot", "cm", "om", "cx"})
+        self.assertEqual(set(pet.build_pools(snap)), {"sg", "bot", "cm", "om", "cx", "cl"})
 
     def test_default_skin_metadata_matches_sprite_dimensions(self) -> None:
         spec = json.loads((ROOT / "skins" / "original" / "pet.json").read_text(encoding="utf-8"))

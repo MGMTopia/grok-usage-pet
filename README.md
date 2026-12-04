@@ -6,7 +6,7 @@
   <img src="docs/preview.gif" alt="AI Quota Pet showing SuperGrok, Grok Bot, Cursor, and Codex remaining quota" />
 </p>
 
-Windows 上的非官方额度桌宠，用来看 SuperGrok 周额度、Grok Bot 周额度、Cursor 月额度，以及 Codex 余量。不是 xAI、Cursor 或 OpenAI 官方软件。程序代码是 MIT；角色素材见 [ASSETS_NOTICE.md](ASSETS_NOTICE.md)。
+Windows 上的非官方额度桌宠，用来看 SuperGrok 周额度、Grok Bot 周额度、Cursor 月额度、Codex 余量，以及 Claude Code 订阅的 5 小时和周额度。不是 xAI、Cursor、OpenAI 或 Anthropic 官方软件。程序代码是 MIT；角色素材见 [ASSETS_NOTICE.md](ASSETS_NOTICE.md)。
 
 当前打包三套形象：**Original / Pip**（默认原创）、**布偶猫初九**（原创）、**Megumi Kato**（可选非官方同人）。右键 → 设置 → 形象 切换。上面的预览仍是默认 Pip。
 
@@ -14,18 +14,19 @@ Windows 上的非官方额度桌宠，用来看 SuperGrok 周额度、Grok Bot �
 
 ## 安装
 
-当前版本：**0.3.18**（`v0.3.18`）。
+当前版本：**0.3.19**（`v0.3.19`）。
 
-从 [GitHub Release](https://github.com/MGMTopia/grok-usage-pet/releases/latest) 下载 **`GrokUsagePet-v0.3.18-Windows-x64.zip`**。不必装 Python。
+从 [GitHub Release](https://github.com/MGMTopia/grok-usage-pet/releases/latest) 下载 **`GrokUsagePet-v0.3.19-Windows-x64.zip`**。不必装 Python。
 
 1. 解压**整个文件夹**，不要只拷贝 exe。
 2. 本机先登录一次（登哪个就显示哪条）：
    - SuperGrok：`grok login`
    - Grok Bot / Cursor：在 Cursor 里登录
    - Codex：ChatGPT 套餐的 `codex login`（不要用纯 API Key）
+   - Claude：Claude Code 订阅登录（`claude /login`）。纯 API Key、Bedrock、Vertex、Foundry 没有剩余百分比
 3. 双击 `GrokUsagePet.exe`。
 
-Windows 10/11。数据在 `%LOCALAPPDATA%\GrokUsagePet`。设置 → 卸载，或 `--uninstall`，只清本机集成，不动 Grok / Cursor / Codex 登录。
+Windows 10/11。数据在 `%LOCALAPPDATA%\GrokUsagePet`。设置 → 卸载，或 `--uninstall`，只清本机集成，不动 Grok / Cursor / Codex / Claude 登录。
 
 ### 常见卡住点
 
@@ -34,7 +35,7 @@ Windows 10/11。数据在 `%LOCALAPPDATA%\GrokUsagePet`。设置 → 卸载，�
 | 双击没反应，或闪一下就退出 | 必须解压**整个文件夹**（含 `_internal`），不要只拷贝 exe。从网上下载的 zip / exe 先右键 → 属性 → 勾选「解除锁定」。 |
 | SmartScreen「Windows 已保护你的电脑」 | 未做代码签名。点「更多信息」→「仍要运行」。 |
 | 杀毒隔离 exe，或「创建桌面快捷方式」失败 | 本程序**不会**关闭杀毒或自动加白名单。在 Windows 安全中心允许 `GrokUsagePet.exe`。若受控文件夹访问挡住桌面，把程序目录里的 `.lnk` 拖到桌面，或右键 exe → 发送到 → 桌面快捷方式。 |
-| 有的额度条是空的 | 只显示已经登录过的来源。纯 API Key 的 Codex 没有剩余百分比，请用 `codex login`（ChatGPT 套餐）。 |
+| 有的额度条是空的 | 只显示已经登录过的来源。纯 API Key 的 Codex 或 Claude 没有剩余百分比，请用套餐登录。 |
 | SuperGrok 睡醒后空白 | 一般会自行用本机 refresh token 续期。仍提示登录过期就再运行一次 `grok login`。 |
 | 右键退出后，Grok / Cursor 还开着，宠物不回来 | 故意的。重新启动 Grok 或 Cursor，或自己再打开宠物。 |
 | 这一次所有来源都没抓到 | 会保留上一次成功额度，不会用空数据覆盖。 |
@@ -42,14 +43,14 @@ Windows 10/11。数据在 `%LOCALAPPDATA%\GrokUsagePet`。设置 → 卸载，�
 
 ## Install
 
-Unofficial overlay for SuperGrok weekly, Grok Bot weekly, Cursor monthly, and Codex quota. Not an xAI, Cursor, or OpenAI product.
+Unofficial overlay for SuperGrok weekly, Grok Bot weekly, Cursor monthly, Codex, and Claude Code subscription quota. Not an xAI, Cursor, OpenAI, or Anthropic product.
 
-Download **`GrokUsagePet-v0.3.18-Windows-x64.zip`** from the
+Download **`GrokUsagePet-v0.3.19-Windows-x64.zip`** from the
 [latest GitHub Release](https://github.com/MGMTopia/grok-usage-pet/releases/latest).
 Python is not required.
 
 1. Unzip the **whole folder**. Do not copy only the exe.
-2. Sign in to at least one source (`grok login`, Cursor, or ChatGPT-plan `codex login`).
+2. Sign in to at least one source (`grok login`, Cursor, ChatGPT-plan `codex login`, or Claude Code `/login`).
 3. Double-click `GrokUsagePet.exe`.
 
 The zip includes three skins: **Original / Pip** (default, original), **布偶猫初九** (original ragdoll-cat companion), and **Megumi Kato** (optional unofficial fan theme). Switch them in Settings → Appearance. The preview GIF above stays the default Pip character.
@@ -67,7 +68,7 @@ Skin changes keep the Settings window in the same position. The replacement is f
 | Double-click does nothing, or the window flashes and exits | Unzip the **whole folder** (including `_internal`). Do not copy only the exe. For a download, right-click the zip/exe → Properties → Unblock. |
 | SmartScreen: “Windows protected your PC” | The build is unsigned. Choose **More info** → **Run anyway**. |
 | Antivirus quarantines the exe, or “create desktop shortcut” fails | This app **does not** turn off antivirus or add exclusions. Allow `GrokUsagePet.exe` in Windows Security. If Controlled Folder Access blocks the desktop, drag the `.lnk` from the program folder onto the desktop, or right-click the exe → Send to → Desktop. |
-| Some quota rows are blank | Only signed-in sources appear. API-key Codex has no remaining percentage; use ChatGPT-plan `codex login`. |
+| Some quota rows are blank | Only signed-in sources appear. API-key Codex or Claude has no remaining percentage; use the subscription login. |
 | SuperGrok is empty after sleep | It usually refreshes the local token by itself. If it still says the login expired, run `grok login` again. |
 | You quit the pet, Grok/Cursor stay open, and it does not come back | Intended. Restart Grok or Cursor, or open the pet yourself. |
 | Every source failed this round | The last successful snapshot is kept. Empty data is not written over it. |
@@ -79,7 +80,7 @@ Skin changes keep the Settings window in the same position. The replacement is f
 pythonw pet.py
 ```
 
-Fetching does not require Grok Build, Cursor, or Codex to be running. SuperGrok and ChatGPT-login Codex sessions can refresh their local OAuth credentials when needed; API-key Codex mode has no subscription quota percentage. Settings can enable a local clock panel (weekday and time, plus countdown or stopwatch) separately from quota. When a countdown finishes, the pet switches to the clock, shows a topmost “Time's up” banner in English mode, jumps, and plays a short beep.
+Fetching does not require Grok Build, Cursor, Codex, or Claude Code to be running. SuperGrok, ChatGPT-login Codex, and Claude Code subscription sessions can refresh their local OAuth credentials when needed. API-key Codex or Claude mode has no subscription quota percentage. Settings can enable a local clock panel (weekday and time, plus countdown or stopwatch) separately from quota. When a countdown finishes, the pet switches to the clock, shows a topmost “Time's up” banner in English mode, jumps, and plays a short beep.
 
 ## Test
 
@@ -112,10 +113,10 @@ The preview renders fixed sample quotas and exits after three seconds without sa
 
 | Zip | What |
 |-----|------|
-| `GrokUsagePet-v0.3.18-Windows-x64.zip` | Current release (`GrokUsagePet.exe`). Rebuild with `pack-windows.ps1`. |
+| `GrokUsagePet-v0.3.19-Windows-x64.zip` | Current release (`GrokUsagePet.exe`). Rebuild with `pack-windows.ps1`. |
 | `GrokUsagePet-kawaii.zip` | Legacy v0.2.0 compatibility archive; not the current release. |
 
-Do not copy `auth.json`, Cursor `state.vscdb`, or `pet_state.json` into a zip.
+Do not copy `auth.json`, Claude `.credentials.json`, Cursor `state.vscdb`, or `pet_state.json` into a zip.
 
 ## Snapshot contract
 
@@ -127,7 +128,7 @@ Do not copy `auth.json`, Cursor `state.vscdb`, or `pet_state.json` into a zip.
 ## Layout
 
 - `pet.py` — Tk controller, animation, and hover panels
-- `fetch_usage.py` — Grok/Cursor/Codex fetching and aggregation
+- `fetch_usage.py` — Grok/Cursor/Codex/Claude fetching and aggregation
 - `usage_model.py` — pure snapshot status and text formatting
 - `snapshot_store.py` — atomic public snapshot persistence
 - `cursor_hooks.py` — safe shared Cursor hook management

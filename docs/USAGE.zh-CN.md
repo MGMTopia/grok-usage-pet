@@ -1,17 +1,18 @@
 # AI Quota Pet / AI 额度桌宠使用说明
 
 AI Quota Pet 是 Windows 10/11 上的透明桌面宠物，用来查看 SuperGrok、
-Grok Bot、Cursor 和 Codex 的额度与重置时间。它不是 xAI、Cursor 或 OpenAI
-官方软件。
+Grok Bot、Cursor、Codex 和 Claude Code 订阅的额度与重置时间。它不是 xAI、Cursor、OpenAI
+或 Anthropic 官方软件。
 
 ## 安装
 
-1. 从 GitHub Releases 下载当前 Windows x64 ZIP（`GrokUsagePet-v0.3.18-Windows-x64.zip`）。
+1. 从 GitHub Releases 下载当前 Windows x64 ZIP（`GrokUsagePet-v0.3.19-Windows-x64.zip`）。
 2. 解压整个文件夹，不要只复制 EXE。
 3. 至少登录一个数据来源：
    - SuperGrok：通过 Grok CLI 完成登录；
    - Grok Bot / Cursor：在 Cursor 中完成登录；
-   - Codex：本机 ChatGPT 登录过 Codex（不要用纯 API Key 模式）。
+   - Codex：本机 ChatGPT 登录过 Codex（不要用纯 API Key 模式）；
+   - Claude：Claude Code 订阅登录（不要用纯 API Key、Bedrock、Vertex 或 Foundry）。
 4. 双击 `GrokUsagePet.exe`。
 
 首次运行未签名版本时，Windows SmartScreen 可能要求选择“仍要运行”。
@@ -45,7 +46,8 @@ Grok Bot、Cursor 和 Codex 的额度与重置时间。它不是 xAI、Cursor �
 - 读取 Grok 的 `auth.json`；过期时可能通过 OIDC 刷新并原子写回 token；
 - 以只读方式打开 Cursor 的 `state.vscdb`；若登录令牌已加密，在 Windows 上用本机 `Local State` 密钥解密后再请求额度；
 - 只访问配置的 Grok OIDC issuer、`cli-chat-proxy.grok.com`、
-  `api2.cursor.sh`、ChatGPT 登录 Codex 时的 OpenAI 额度接口，以及
+  `api2.cursor.sh`、ChatGPT 登录 Codex 时的 OpenAI 额度接口、
+  Claude Code 订阅的 `api.anthropic.com` 与 `console.anthropic.com`，以及
   （若打开更新检查）本仓库的 GitHub Releases API 与官方 zip / SHA256；
 - 不上传源码、项目文件、聊天或提示词；
 - 没有遥测或广告。更新检查可关闭；安装必须手动点「下载并安装」。
@@ -70,6 +72,6 @@ Grok Bot、Cursor 和 Codex 的额度与重置时间。它不是 xAI、Cursor �
 正式便携包可在设置 → 卸载 →「完整卸载并退出」，或运行
 `GrokUsagePet.exe --uninstall`。它会停止宠物和后台 watcher，删除自启、
 桌面快捷方式、本地额度数据，并在退出后删除整个正式程序文件夹；不会退出
-Grok / Cursor / Codex，也不会删除它们的登录。为避免误删，改名、缺少安装
+Grok / Cursor / Codex / Claude，也不会删除它们的登录。为避免误删，改名、缺少安装
 标记、含链接/重解析点的目录不会自动删除。源码 clone 可运行
 `python pet.py --uninstall` 清理集成和数据，仓库目录仍由你自行保留或删除。

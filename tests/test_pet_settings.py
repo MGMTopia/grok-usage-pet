@@ -51,7 +51,7 @@ class SettingsMigrationTests(unittest.TestCase):
         state = normalize_state(
             {
                 "pet": {"skin": "original"},
-                "modules": {"quota": {"enabled": {"sg": False, "bot": False, "cm": False, "om": False, "cx": False}}},
+                "modules": {"quota": {"enabled": {"sg": False, "bot": False, "cm": False, "om": False, "cx": False, "cl": False}}},
             }
         )
         self.assertEqual(state["enabled"], {key: False for key in DEFAULT_QUOTA_ENABLED})

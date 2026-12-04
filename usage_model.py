@@ -75,6 +75,17 @@ def one_line(snap: dict) -> str:
         if pool.get("remaining_percent") is not None:
             separator = " || " if line else ""
             line += f"{separator}{label} remaining {pool['remaining_percent']:.1f}%"
+    claude = snap.get("claude") or {}
+    for key, label in (("primary", "Claude 5小时"), ("secondary", "Claude 周额度")):
+        pool = claude.get(key) or {}
+        if pool.get("remaining_percent") is not None:
+            separator = " || " if line else ""
+            line += f"{separator}{label} remaining {pool['remaining_percent']:.1f}%"
+    for key, label in (("opus", "Claude Opus"), ("sonnet", "Claude Sonnet"), ("cowork", "Claude Cowork")):
+        pool = (claude.get("models") or {}).get(key) or {}
+        if pool.get("remaining_percent") is not None:
+            separator = " || " if line else ""
+            line += f"{separator}{label} remaining {pool['remaining_percent']:.1f}%"
     return line or "usage unavailable"
 
 

@@ -247,7 +247,7 @@ _THEME_ENUM_KEYS = {
 _SESSION_LAYOUT_KEYS = SESSION_LAYOUT_KEYS
 _ACTIVE_STYLE: dict | None = None
 _THEME_PRESETS = ("tech", "soft", "classic")
-BUBBLE_ROWS = ("sg", "bot", "cm", "om", "cx")
+BUBBLE_ROWS = ("sg", "bot", "cm", "om", "cx", "cl")
 ROW_LABELS = {key: POOL_META[key]["title"] for key in BUBBLE_ROWS}
 DEFAULT_ENABLED = dict(DEFAULT_QUOTA_ENABLED)
 ATLAS_NAME = "spritesheet.webp"
@@ -1517,7 +1517,7 @@ def schedule_self_delete(wait_pid: int | None = None) -> bool:
 def format_purge_report(result: dict[str, list[str]], *, program_scheduled: bool = False, language: str = "zh-CN") -> str:
     if normalize_language(language) == "en":
         lines = [
-            "Grok, Cursor, and Codex sessions were not removed.",
+            "Grok, Cursor, Codex, and Claude sessions were not removed.",
             f"Scheduled tasks: {', '.join(result['tasks']) or 'none'}",
             f"Background processes: {len(result['processes'])}",
             f"Shortcuts: {len(result['shortcuts'])}",
@@ -1528,7 +1528,7 @@ def format_purge_report(result: dict[str, list[str]], *, program_scheduled: bool
             lines.append("Incomplete: " + "; ".join(result["errors"]))
         return "\n".join(lines)
     lines = [
-        "不会删除 Grok / Cursor / Codex 登录。",
+        "不会删除 Grok / Cursor / Codex / Claude 登录。",
         f"计划任务：{', '.join(result['tasks']) or '无'}",
         f"后台进程：{len(result['processes'])} 个",
         f"快捷方式：{len(result['shortcuts'])} 个",
@@ -3314,7 +3314,7 @@ class UsagePet:
         heading("uninstall")
         inner = card()
         add_action(inner, _t("uninstall.action", "清除本机数据并退出"), self._confirm_purge, danger=True)
-        hint(_t("uninstall.hint", "删除自启、桌面快捷方式和额度快照，然后退出。不会退出 Grok / Cursor / Codex，也不会删除程序文件夹。"))
+        hint(_t("uninstall.hint", "删除自启、桌面快捷方式和额度快照，然后退出。不会退出 Grok / Cursor / Codex / Claude，也不会删除程序文件夹。"))
 
         def show_page(selected: str) -> None:
             self._settings_category = selected
@@ -3792,7 +3792,7 @@ class UsagePet:
             body,
             text=tr(self.language, "purge.body_portable" if remove_program else "purge.body_source", (
                 "将删除自启、桌面快捷方式和额度快照，然后退出宠物。\n"
-                "不会动 Grok / Cursor / Codex 的登录。\n"
+                "不会动 Grok / Cursor / Codex / Claude 的登录。\n"
                 + (
                     "退出后会自动删除整个便携程序文件夹。"
                     if remove_program
@@ -4623,6 +4623,22 @@ def visual_smoke_snapshot() -> dict:
                 "resets_at": "2030-01-07T00:00:00Z",
                 "hint": "7 天窗口",
             },
+        },
+        "claude": {
+            "source_status": fu.SOURCE_OK,
+            "plan_type": "pro",
+            "primary": {
+                "remaining_percent": 90.0,
+                "resets_at": "2030-01-01T05:00:00Z",
+                "hint": "5 小时窗口",
+            },
+            "secondary": {
+                "remaining_percent": 76.0,
+                "resets_at": "2030-01-07T00:00:00Z",
+                "hint": "7 天窗口",
+            },
+            "models": {"opus": {"remaining_percent": 64.0}},
+            "extra_usage_percent": None,
         },
         "errors": None,
     }

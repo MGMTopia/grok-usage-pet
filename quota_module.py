@@ -18,11 +18,11 @@ QUOTA_SPEC = ModuleSpec(
     permissions=(
         ModulePermission(
             "本地登录",
-            "只读 Grok / Cursor / Codex 已有登录，不上传聊天或项目文件",
+            "只读 Grok / Cursor / Codex / Claude 已有登录，不上传聊天或项目文件",
         ),
         ModulePermission(
             "网络",
-            "仅额度接口：auth.x.ai、cli-chat-proxy.grok.com、api2.cursor.sh、OpenAI",
+            "仅额度接口：auth.x.ai、cli-chat-proxy.grok.com、api2.cursor.sh、OpenAI、api.anthropic.com、console.anthropic.com",
         ),
     ),
 )
