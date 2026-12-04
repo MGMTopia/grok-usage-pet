@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 0.3.19 — 2026-12-04
+
+Show Claude Code subscription quota from the local login. Git tag: `v0.3.19`.
+
+- Add a Claude row with the same 5-hour and weekly layers as Codex. It reads
+  an existing Claude Code subscription from `%USERPROFILE%\.claude\.credentials.json`,
+  the Windows Credential Manager entry `Claude Code-credentials`, or Claude
+  Desktop's encrypted sign-in in `%LOCALAPPDATA%\Claude-Data`. The desktop
+  token is decrypted in memory with the current user's DPAPI key and is never
+  written out as plaintext. API keys and Bedrock, Vertex, or Foundry sessions
+  stay unavailable because they have no remaining-percent pool.
+- Refresh an expired Claude OAuth token in place and write it back to the same
+  file or credential entry. Snapshots never store `accessToken`, `refreshToken`,
+  or account identifiers. Usage and refresh requests stay on
+  `api.anthropic.com` and `console.anthropic.com`.
+
 ## 0.3.18 — 2026-11-16
 
 Read Cursor quota again after Cursor encrypts the local access token. Git tag: `v0.3.18`.

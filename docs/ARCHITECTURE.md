@@ -9,7 +9,7 @@ AI Quota Pet
 │   ├── 布偶猫初九 theme
 │   └── Megumi Kato fan theme
 └── Information modules
-    ├── Quota (SuperGrok, Grok Bot, Cursor, Codex)
+    ├── Quota (SuperGrok, Grok Bot, Cursor, Codex, Claude)
     └── Clock (local time and stopwatch)
 ```
 
@@ -17,7 +17,8 @@ AI Quota Pet
 
 `fetch_usage.py` reads existing local sessions and normalizes provider results
 into `complete`, `partial`, or `failed` snapshots from SuperGrok, Cursor
-(Grok Bot plus two monthly pools), and ChatGPT-login Codex. `snapshot_store.py`
+(Grok Bot plus two monthly pools), ChatGPT-login Codex, and Claude Code
+subscription quota. `snapshot_store.py`
 writes usable snapshots atomically into the OS app-data folder and retains the
 last usable result when every provider fails.
 

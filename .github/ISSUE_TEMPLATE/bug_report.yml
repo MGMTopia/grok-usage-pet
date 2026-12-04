@@ -7,12 +7,13 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping improve AI Quota Pet. Never attach auth.json, state.vscdb, access tokens, quota snapshots, personal paths, or full logs.
+        Thanks for helping improve AI Quota Pet. Never attach auth.json, .credentials.json, state.vscdb, access tokens, quota snapshots, personal paths, or full logs.
   - type: dropdown
     id: version
     attributes:
       label: Version
       options:
+        - 0.3.19
         - 0.3.18
         - 0.3.17
         - 0.3.16

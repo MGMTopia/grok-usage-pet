@@ -77,6 +77,7 @@ class SnapshotContractTests(unittest.TestCase):
             mock.patch.object(fu, "get_json", side_effect=get_json),
             mock.patch.object(fu, "fetch_cursor", return_value=None),
             mock.patch.object(fu, "fetch_codex", return_value=None),
+            mock.patch.object(fu, "fetch_claude", return_value=None),
         ):
             snap = fu.snapshot()
 
@@ -84,6 +85,7 @@ class SnapshotContractTests(unittest.TestCase):
         self.assertEqual(snap["sources"]["grok"]["status"], fu.SOURCE_OK)
         self.assertEqual(snap["sources"]["cursor"]["status"], fu.SOURCE_UNAVAILABLE)
         self.assertEqual(snap["sources"]["codex"]["status"], fu.SOURCE_UNAVAILABLE)
+        self.assertEqual(snap["sources"]["claude"]["status"], fu.SOURCE_UNAVAILABLE)
         self.assertTrue(fu.snapshot_is_usable(snap))
         self.assertEqual(fu.exit_code_for_snapshot(snap), 0)
 
@@ -92,6 +94,7 @@ class SnapshotContractTests(unittest.TestCase):
             mock.patch.object(fu, "load_token", side_effect=RuntimeError("未找到 Grok 登录")),
             mock.patch.object(fu, "fetch_cursor", return_value=cursor_result()),
             mock.patch.object(fu, "fetch_codex", return_value=None),
+            mock.patch.object(fu, "fetch_claude", return_value=None),
         ):
             snap = fu.snapshot()
 
@@ -105,6 +108,7 @@ class SnapshotContractTests(unittest.TestCase):
             mock.patch.object(fu, "load_token", side_effect=RuntimeError("未找到 Grok 登录")),
             mock.patch.object(fu, "fetch_cursor", return_value=None),
             mock.patch.object(fu, "fetch_codex", return_value=None),
+            mock.patch.object(fu, "fetch_claude", return_value=None),
         ):
             snap = fu.snapshot()
 
@@ -160,6 +164,7 @@ class SnapshotContractTests(unittest.TestCase):
             mock.patch.object(fu, "get_json", side_effect=TimeoutError("offline")),
             mock.patch.object(fu, "fetch_cursor", return_value=None),
             mock.patch.object(fu, "fetch_codex", return_value=None),
+            mock.patch.object(fu, "fetch_claude", return_value=None),
         ):
             snap = fu.snapshot()
         self.assertNotIn(canary, json.dumps(snap, ensure_ascii=False))
@@ -175,6 +180,7 @@ class SnapshotContractTests(unittest.TestCase):
             ),
             mock.patch.object(fu, "fetch_cursor", return_value=None),
             mock.patch.object(fu, "fetch_codex", return_value=None),
+            mock.patch.object(fu, "fetch_claude", return_value=None),
         ):
             snap = fu.snapshot()
 
@@ -199,6 +205,7 @@ class SnapshotContractTests(unittest.TestCase):
             mock.patch.object(fu, "get_json", side_effect=get_json),
             mock.patch.object(fu, "fetch_cursor", return_value=cursor_result()),
             mock.patch.object(fu, "fetch_codex", return_value=None),
+            mock.patch.object(fu, "fetch_claude", return_value=None),
         ):
             snap = fu.snapshot()
 
@@ -325,6 +332,185 @@ class CodexContractTests(unittest.TestCase):
         dumped = json.dumps(result)
         self.assertNotIn("secret-token", dumped)
         self.assertNotIn("acct", dumped)
+
+
+class ClaudeContractTests(unittest.TestCase):
+    def test_missing_claude_login_is_unavailable(self) -> None:
+        with (
+            mock.patch.object(fu, "_read_claude_credman", return_value=None),
+            mock.patch.object(fu, "_read_claude_desktop_cache", return_value=None),
+        ):
+            self.assertIsNone(fu.fetch_claude())
+
+    def test_desktop_cache_prefers_claude_code_and_hides_identity(self) -> None:
+        account = "account-id-should-stay-private"
+        picked = fu._claude_pick_desktop_entry(
+            {
+                f"acct:{account}|client:https://api.anthropic.com:user:profile": {
+                    "token": "sk-ant-profile-secret",
+                    "refreshToken": "sk-ant-prefresh",
+                },
+                f"acct:{account}|client:https://api.anthropic.com:user:inference user:sessions:claude_code": {
+                    "token": "sk-ant-desktop-secret",
+                    "refreshToken": "sk-ant-drefresh",
+                    "subscriptionType": "pro",
+                },
+            }
+        )
+        self.assertEqual(picked[1]["token"], "sk-ant-desktop-secret")
+        loaded = {
+            "token": "sk-ant-desktop-secret",
+            "refresh_token": "sk-ant-drefresh",
+            "expires_at": 9_000_000_000_000,
+            "subscription": "pro",
+            "revision": "abc",
+            "entry": f"acct:{account}|client:https://api.anthropic.com:user:sessions:claude_code",
+        }
+        payload = {
+            "five_hour": {"utilization": 9, "resets_at": "2030-01-01T05:00:00Z"},
+            "seven_day": {"utilization": 2, "resets_at": "2030-01-08T00:00:00Z"},
+            "seven_day_cowork": {"utilization": 15, "resets_at": "2030-01-08T00:00:00Z"},
+            "spend": {"usd": 12},
+        }
+        with (
+            mock.patch.object(fu, "claude_credentials_file", return_value=Path("C:/missing/.credentials.json")),
+            mock.patch.object(fu, "_read_claude_credman", return_value=None),
+            mock.patch.object(fu, "_read_claude_desktop_cache", return_value=loaded),
+            mock.patch.object(fu, "_claude_get", return_value=payload) as getter,
+        ):
+            result = fu.fetch_claude()
+        self.assertEqual(getter.call_args.args[0], "sk-ant-desktop-secret")
+        self.assertEqual(result["primary"]["remaining_percent"], 91.0)
+        self.assertEqual(result["secondary"]["remaining_percent"], 98.0)
+        self.assertEqual(result["models"]["cowork"]["remaining_percent"], 85.0)
+        self.assertEqual(result["plan_type"], "pro")
+        dumped = json.dumps(result)
+        self.assertNotIn("sk-ant-desktop-secret", dumped)
+        self.assertNotIn("sk-ant-drefresh", dumped)
+        self.assertNotIn(account, dumped)
+        self.assertNotIn("spend", dumped)
+
+    @unittest.skipUnless(os.name == "nt", "AES-GCM helpers are Windows-only")
+    def test_safe_storage_roundtrip_does_not_keep_plaintext(self) -> None:
+        key = os.urandom(32)
+        secret = "sk-ant-round"
+        encoded = fu._encrypt_safe_storage(secret, key)
+        self.assertNotIn(secret, encoded)
+        self.assertEqual(fu._decrypt_safe_storage(encoded, key), secret)
+
+    def test_api_key_file_has_no_percent_pool(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".credentials.json"
+            path.write_text('{"apiKey":"sk-ant-secret-value"}\n', encoding="utf-8")
+            with mock.patch.object(fu, "claude_credentials_file", return_value=path):
+                result = fu.fetch_claude()
+        self.assertEqual(result["source_status"], fu.SOURCE_UNAVAILABLE)
+        self.assertIsNone(result["primary"]["remaining_percent"])
+        dumped = json.dumps(result)
+        self.assertNotIn("sk-ant-secret-value", dumped)
+        self.assertNotIn("accessToken", dumped)
+        self.assertNotIn("refreshToken", dumped)
+
+    def test_usage_windows_map_to_remaining_percent_without_tokens(self) -> None:
+        payload = {
+            "five_hour": {"utilization": 25, "resets_at": "2030-01-01T05:00:00Z"},
+            "seven_day": {"utilization": 10, "resets_at": "2030-01-08T00:00:00Z"},
+            "seven_day_opus": {"utilization": 40, "resets_at": "2030-01-08T00:00:00Z"},
+            "seven_day_sonnet": None,
+            "extra_usage": {"is_enabled": True, "utilization": 12.5, "monthly_limit": 100},
+        }
+        with (
+            mock.patch.object(
+                fu,
+                "load_claude_auth",
+                return_value={
+                    "mode": "oauth",
+                    "access_token": "sk-ant-oat-secret",
+                    "refresh_token": "sk-ant-ort-secret",
+                    "subscription": "max",
+                },
+            ),
+            mock.patch.object(fu, "_claude_get", return_value=payload),
+        ):
+            result = fu.fetch_claude()
+        self.assertEqual(result["source_status"], fu.SOURCE_OK)
+        self.assertEqual(result["primary"]["remaining_percent"], 75.0)
+        self.assertEqual(result["secondary"]["remaining_percent"], 90.0)
+        self.assertEqual(result["models"]["opus"]["remaining_percent"], 60.0)
+        self.assertNotIn("sonnet", result["models"])
+        self.assertEqual(result["extra_usage_percent"], 12.5)
+        dumped = json.dumps(result)
+        self.assertNotIn("sk-ant-oat-secret", dumped)
+        self.assertNotIn("sk-ant-ort-secret", dumped)
+        self.assertNotIn("monthly_limit", dumped)
+        self.assertNotIn("accessToken", dumped)
+
+    def test_refresh_keeps_unrelated_fields_and_millisecond_expiry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".credentials.json"
+            original = {
+                "claudeAiOauth": {
+                    "accessToken": "old-access",
+                    "refreshToken": "old-refresh",
+                    "expiresAt": 1_700_000_000_000,
+                    "scopes": ["user:inference"],
+                    "subscriptionType": "pro",
+                    "rateLimitTier": "default_claude_ai",
+                }
+            }
+            path.write_text(json.dumps(original), encoding="utf-8")
+
+            class FakeResp:
+                def read(self):
+                    return json.dumps(
+                        {"access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600}
+                    ).encode("utf-8")
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+            with (
+                mock.patch.object(fu, "claude_credentials_file", return_value=path),
+                mock.patch.object(fu.urllib.request, "urlopen", return_value=FakeResp()) as opened,
+            ):
+                session = fu.load_claude_auth(force_refresh=True)
+
+            request = opened.call_args.args[0]
+            self.assertEqual(request.full_url, fu.CLAUDE_TOKEN_URL)
+            self.assertNotIn(b"old-refresh", request.full_url.encode("utf-8"))
+            self.assertIn(b"grant_type", request.data)
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            oauth = saved["claudeAiOauth"]
+            self.assertEqual(oauth["accessToken"], "new-access")
+            self.assertEqual(oauth["refreshToken"], "new-refresh")
+            self.assertEqual(oauth["scopes"], ["user:inference"])
+            self.assertEqual(oauth["subscriptionType"], "pro")
+            self.assertEqual(oauth["rateLimitTier"], "default_claude_ai")
+            self.assertGreaterEqual(oauth["expiresAt"], 10**11)
+            self.assertEqual(session["access_token"], "new-access")
+            public = {k: v for k, v in session.items() if k not in {"data", "expires_at"}}
+            rendered = json.dumps(public)
+            self.assertNotIn("old-refresh", rendered)
+            self.assertNotIn("old-access", rendered)
+
+    def test_usage_and_token_urls_reject_other_hosts(self) -> None:
+        for url in (
+            "http://api.anthropic.com/api/oauth/usage",
+            "https://evil.anthropic.com/api/oauth/usage",
+            "https://api.anthropic.com.evil/api/oauth/usage",
+            "https://api.anthropic.com/api/oauth/usage?token=secret",
+            "https://user@api.anthropic.com/api/oauth/usage",
+        ):
+            with self.subTest(url=url):
+                with self.assertRaises(RuntimeError):
+                    fu._claude_https_url(url, host=fu.CLAUDE_USAGE_HOST, path="/api/oauth/usage")
+        self.assertEqual(
+            fu._claude_https_url(fu.CLAUDE_USAGE_URL, host=fu.CLAUDE_USAGE_HOST, path="/api/oauth/usage"),
+            fu.CLAUDE_USAGE_URL,
+        )
 
 
 class SnapshotStorageTests(unittest.TestCase):

@@ -23,6 +23,17 @@ The app does not require a separate account. It uses existing local sessions:
 - Reads ChatGPT-login Codex credentials from `%USERPROFILE%\.codex\auth.json`
   (or `CODEX_HOME`). It never copies that file into a release and never stores
   `access_token`, `refresh_token`, or `account_id` in usage snapshots.
+- Reads a Claude Code subscription from `%USERPROFILE%\.claude\.credentials.json`
+  (or `CLAUDE_CONFIG_DIR`). On Windows, if that file is absent, it reads only
+  the generic credential targets `Claude Code-credentials` and
+  `Claude Code-credentials-<hash>` from Credential Manager. If those are also
+  absent, it reads Claude Desktop's `oauth:tokenCacheV2` from
+  `%LOCALAPPDATA%\Claude-Data\...\config.json`, unwraps the Chromium key in
+  `Local State` with the current user's DPAPI, and decrypts the cache in
+  memory. It never writes that token into a plaintext file, a release, or a
+  snapshot, and it never stores `accessToken`, `refreshToken`, or account
+  identifiers. API key, Bedrock, Vertex, and Foundry sessions have no
+  remaining-percent pool and are treated as unavailable.
 - When a Grok access token expires, follows the account's OIDC discovery
   metadata, refreshes the token, and atomically updates the existing Grok
   `auth.json`. The issuer and token endpoint must be `https://auth.x.ai`
@@ -31,6 +42,11 @@ The app does not require a separate account. It uses existing local sessions:
 - When a Codex access token expires, refreshes it at `https://auth.openai.com`
   and writes the updated tokens back to the existing Codex `auth.json`. API Key
   Codex mode has no remaining-percentage pool and is treated as unavailable.
+- When a Claude access token expires, refreshes it at
+  `https://console.anthropic.com/v1/oauth/token` and writes the updated tokens
+  back to the same credentials file or Credential Manager entry. Other fields
+  in that login are kept. The usage and token URLs are fixed allowlisted
+  HTTPS paths; no other Anthropic host is contacted.
 - Before replacing either auth file, verifies that another process has not
   changed it since it was read. On Windows, replacement uses `ReplaceFileW` to
   preserve DACLs, encryption, and named streams; on POSIX, private mode bits
@@ -46,6 +62,9 @@ Quota retrieval contacts only:
 - `https://api2.cursor.sh` for Cursor and Grok Bot quota information;
 - `https://auth.openai.com` to refresh a ChatGPT-login Codex session;
 - `https://chatgpt.com/backend-api/wham/usage` for Codex 5-hour and weekly
+  remaining percentages;
+- `https://console.anthropic.com` to refresh a Claude Code subscription session;
+- `https://api.anthropic.com/api/oauth/usage` for Claude 5-hour and weekly
   remaining percentages;
 - this repository's GitHub Releases latest API when update checks are enabled,
   plus GitHub download hosts for the versioned Windows zip and `.sha256` files
@@ -82,7 +101,7 @@ removes owned autostart hooks, GrokUsagePet scheduled tasks whose executable
 belongs to the current install (including legacy kawaii names), running pet or
 watcher instances from that same install, the desktop
 shortcut, and the `%LOCALAPPDATA%\GrokUsagePet` / `GrokUsagePetKawaii` data
-directories. It never deletes Grok, Cursor, or Codex login files. A frozen
+directories. It never deletes Grok, Cursor, Codex, or Claude login files. A frozen
 portable release also deletes its own folder after exit only when the folder has
 the pack-time marker, exact release-directory format, expected executable and
 runtime, and contains no symbolic links or Windows reparse points. Source clones,

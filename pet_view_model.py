@@ -10,6 +10,7 @@ POOL_META = {
     "cm": {"title": "Cursor 模型", "tag": "月", "period": "月额度", "cover": "Composer / Cursor 内置"},
     "om": {"title": "其他模型", "tag": "月", "period": "月额度", "cover": "GPT / Claude 等"},
     "cx": {"title": "Codex", "tag": "5h+周", "period": "5小时 + 周额度", "cover": "5小时同其它条 · 周额度略深"},
+    "cl": {"title": "Claude", "tag": "5h+周", "period": "5小时 + 周额度", "cover": "Claude Code 订阅 · 5小时同色 · 周额度略深"},
 }
 
 
@@ -96,8 +97,8 @@ def pool_remainings(pool: dict) -> list[float]:
     return [float(remaining)] if remaining is not None else []
 
 
-def _codex_window_layer(codex: dict, key: str, *, label: str, tone: str) -> dict:
-    pool = codex.get(key) or {}
+def _window_layer(source: dict, key: str, *, label: str, tone: str) -> dict:
+    pool = source.get(key) or {}
     return {
         "id": key,
         "label": label,
@@ -108,16 +109,40 @@ def _codex_window_layer(codex: dict, key: str, *, label: str, tone: str) -> dict
     }
 
 
-def _codex_pool_extra(codex: dict) -> list[str]:
-    primary = codex.get("primary") or {}
-    secondary = codex.get("secondary") or {}
-    lines = [POOL_META["cx"]["cover"]]
+def _layered_pool_extra(source: dict, cover: str, *, empty_hint: str) -> list[str]:
+    primary = source.get("primary") or {}
+    secondary = source.get("secondary") or {}
+    lines = [cover]
     if primary.get("remaining_percent") is None and secondary.get("remaining_percent") is None:
-        lines.append("ChatGPT 套餐内，本机登录只读")
+        lines.append(empty_hint)
         for pool in (primary, secondary):
             if pool.get("hint"):
                 lines.append(str(pool["hint"]))
     return [line for line in lines if line]
+
+
+def _claude_detail_lines(claude: dict, *, english: bool) -> list[str]:
+    lines: list[str] = []
+    plan = claude.get("plan_type")
+    if isinstance(plan, str) and plan and plan != "api":
+        lines.append(f"Claude {plan}")
+    models = claude.get("models") or {}
+    for key, zh, en in (
+        ("opus", "Opus 周", "Opus weekly"),
+        ("sonnet", "Sonnet 周", "Sonnet weekly"),
+        ("cowork", "Cowork 周", "Cowork weekly"),
+    ):
+        remaining = (models.get(key) or {}).get("remaining_percent")
+        if remaining is None:
+            continue
+        label = en if english else zh
+        lines.append(f"{label} {float(remaining):.0f}%")
+    extra_used = claude.get("extra_usage_percent")
+    if extra_used is not None:
+        lines.append(
+            f"Extra usage {float(extra_used):.0f}% used" if english else f"额外用量已用 {float(extra_used):.0f}%"
+        )
+    return lines
 
 
 def pool_tip_lines(pool: dict, *, fetching: bool = False, language: str = "zh-CN") -> list[str]:
@@ -167,11 +192,13 @@ def build_pools(snap: dict | None, *, language: str = "zh-CN") -> dict:
         "cm": {"title": "Cursor models", "tag": "Monthly", "period": "Monthly allowance", "cover": "Composer / built-in Cursor models"},
         "om": {"title": "Other models", "tag": "Monthly", "period": "Monthly allowance", "cover": "GPT / Claude and others"},
         "cx": {"title": "Codex", "tag": "5h + weekly", "period": "5-hour + weekly allowance", "cover": "5-hour window plus weekly allowance"},
+        "cl": {"title": "Claude", "tag": "5h + weekly", "period": "5-hour + weekly allowance", "cover": "Claude Code subscription, 5-hour plus weekly"},
     }
     data = snap or {}
     cursor = data.get("cursor") or {}
     monthly = cursor.get("cursor_monthly") or {}
     codex = data.get("codex") or {}
+    claude = data.get("claude") or {}
     pools = {
         "sg": {
             "title": meta["sg"]["title"],
@@ -212,12 +239,36 @@ def build_pools(snap: dict | None, *, language: str = "zh-CN") -> dict:
             "remaining": None,
             "reset": None,
             "layers": [
-                _codex_window_layer(codex, "primary", label="5 hours" if english else "5小时", tone="light"),
-                _codex_window_layer(codex, "secondary", label="Weekly" if english else "周额度", tone="dark"),
+                _window_layer(codex, "primary", label="5 hours" if english else "5小时", tone="light"),
+                _window_layer(codex, "secondary", label="Weekly" if english else "周额度", tone="dark"),
             ],
-            "extra": ([meta["cx"]["cover"], "Read-only local ChatGPT plan session"] if english else _codex_pool_extra(codex)),
+            "extra": (
+                [meta["cx"]["cover"], "Read-only local ChatGPT plan session"]
+                if english
+                else _layered_pool_extra(codex, meta["cx"]["cover"], empty_hint="ChatGPT 套餐内，本机登录只读")
+            ),
+        },
+        "cl": {
+            "title": meta["cl"]["title"],
+            "tag": meta["cl"]["tag"],
+            "period": meta["cl"]["period"],
+            "remaining": None,
+            "reset": None,
+            "layers": [
+                _window_layer(claude, "primary", label="5 hours" if english else "5小时", tone="light"),
+                _window_layer(claude, "secondary", label="Weekly" if english else "周额度", tone="dark"),
+            ],
+            "extra": (
+                (
+                    [meta["cl"]["cover"], "Read-only local Claude subscription"]
+                    if english
+                    else _layered_pool_extra(claude, meta["cl"]["cover"], empty_hint="Claude Code 订阅，本机登录只读")
+                )
+                + _claude_detail_lines(claude, english=english)
+            ),
         },
     }
-    cx_vals = pool_remainings(pools["cx"])
-    pools["cx"]["remaining"] = min(cx_vals) if cx_vals else None
+    for key in ("cx", "cl"):
+        values = pool_remainings(pools[key])
+        pools[key]["remaining"] = min(values) if values else None
     return pools

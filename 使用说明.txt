@@ -1,21 +1,22 @@
 AI Quota Pet / AI 额度桌宠
 ==============
 
-版本：0.3.18（GitHub 标签 v0.3.18）
+版本：0.3.19（GitHub 标签 v0.3.19）
 
-看 SuperGrok 周额度、Grok Bot 周额度、Cursor 两个月额度池，以及 Codex（一条上 5 小时同色、周额度略深）的透明桌宠。
-不是 xAI / Cursor / OpenAI 官方软件。账单接口以后可能会变。
+看 SuperGrok 周额度、Grok Bot 周额度、Cursor 两个月额度池，以及 Codex 和 Claude（一条上 5 小时同色、周额度略深）的透明桌宠。
+不是 xAI / Cursor / OpenAI / Anthropic 官方软件。账单接口以后可能会变。
 
 默认角色 Pip 为项目原创像素机器人。布偶猫初九也是项目原创主题。
 加藤惠是可选的非官方同人主题，不属于 MIT 代码许可证，请勿暗示已获权利人授权。
 
 即插即用
 --------
-1. 解压整个「GrokUsagePet-v0.3.18-Windows-x64」文件夹，不要只拷贝 exe。
+1. 解压整个「GrokUsagePet-v0.3.19-Windows-x64」文件夹，不要只拷贝 exe。
 2. 本机先登录一次（登哪个就显示哪条；不必一直开着软件）：
    - SuperGrok：安装 Grok CLI 后运行  grok login
    - Grok Bot 和 Cursor 额度：打开 Cursor 并登录
    - Codex：本机 ChatGPT 登录过 Codex（codex login），不要用纯 API Key 模式
+   - Claude：Claude Code 订阅登录（claude /login）。纯 API Key 没有剩余百分比
 3. Windows：双击 GrokUsagePet.exe
 4. 右键角色 → 设置：
    - 用顶部「设置分类」菜单切换板块，一次只显示一个板块；标题、菜单、卡片、开关和操作按钮会跟随当前皮肤配色与风格
@@ -29,9 +30,9 @@ AI Quota Pet / AI 额度桌宠
 ------
 双击 exe 即可拉取，不需要当时正在运行 Grok Build 或 Cursor。
 大约每 60 秒刷新；右键「刷新额度」会立刻再抓。
-睡眠唤醒后 SuperGrok / Codex 会自行用本机 refresh token 续期，不必再开对应软件。
+睡眠唤醒后 SuperGrok / Codex / Claude 会自行用本机 refresh token 续期，不必再开对应软件。
 若 SuperGrok 仍空白并提示登录过期，再运行一次  grok login。
-若 Codex 一条空白，请确认已 `codex login`（ChatGPT 套餐），然后在设置里打开 Codex。5 小时颜色和其他条一样（绿/黄/红），周额度是同一套颜色略深。
+若 Codex 或 Claude 一条空白，请确认已用套餐登录（`codex login` 或 Claude Code `/login`），然后在设置里打开对应开关。5 小时颜色和其他条一样（绿/黄/红），周额度是同一套颜色略深。纯 API Key 没有剩余百分比。
 本程序只读取账单，不消耗对话 token，也不会把登录文件打进压缩包或上传。
 如果只有其中一边登录，另一边空白属于正常情况。
 如果本次所有来源都抓取失败，程序会保留上一次成功额度，不会用空数据覆盖。
@@ -67,7 +68,7 @@ AI Quota Pet / AI 额度桌宠
 正式便携包：右键 → 设置 → 卸载 →「完整卸载并退出」。
 或在程序目录运行  GrokUsagePet.exe --uninstall  （源码则 python pet.py --uninstall）
 会停止宠物和后台 watcher，删除自启、桌面快捷方式、本地额度数据，并在
-退出后删除正式程序文件夹。不会退出 Grok / Cursor / Codex，也不会删除登录。
+退出后删除正式程序文件夹。不会退出 Grok / Cursor / Codex / Claude，也不会删除登录。
 若目录被改名、缺少安装标记或含链接/重解析点，会保守地保留目录供手动删除。
 源码 clone 只清理集成与数据，仓库文件夹由你自行保留或删除。
 

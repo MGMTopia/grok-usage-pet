@@ -53,6 +53,7 @@ class RepositoryHygieneTests(unittest.TestCase):
         ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
         required = {
             "auth.json",
+            ".credentials.json",
             "state.vscdb",
             "usage.json",
             "usage.txt",
