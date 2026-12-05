@@ -6,7 +6,7 @@ Grok Bot、Cursor、Codex 和 Claude Code 订阅的额度与重置时间。它�
 
 ## 安装
 
-1. 从 GitHub Releases 下载当前 Windows x64 ZIP（`GrokUsagePet-v0.3.19-Windows-x64.zip`）。
+1. 从 GitHub Releases 下载当前 Windows x64 ZIP（`GrokUsagePet-v0.3.20-Windows-x64.zip`）。
 2. 解压整个文件夹，不要只复制 EXE。
 3. 至少登录一个数据来源：
    - SuperGrok：通过 Grok CLI 完成登录；
@@ -57,7 +57,8 @@ Grok Bot、Cursor、Codex 和 Claude Code 订阅的额度与重置时间。它�
 
 ## 主题
 
-- `Original / Pip`：项目原创默认主题；
+- `旧壳寄居蟹 / CRT Crab`：新装默认主题，适用于包含这套皮肤的版本；
+- `Original / Pip`：经典原创机器人主题；
 - `布偶猫初九`（`skins/chujiu`）：项目原创布偶猫主题；
 - `Megumi Kato`：非官方同人主题，不属于 MIT 代码许可证。
 

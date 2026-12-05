@@ -1629,7 +1629,86 @@ def _claude_api_key_result() -> dict:
     }
 
 
+_claude_cached: dict | None = None
+_claude_cached_until = 0.0
+CLAUDE_POLL_SECS = 120
+CLAUDE_HISTORY_MAX_AGE_SECS = 24 * 60 * 60
+
+
+def _claude_history_result(*, max_age_secs: float = CLAUDE_HISTORY_MAX_AGE_SECS) -> dict | None:
+    """Read Claude Desktop's local usage samples without calling the network.
+
+    ``fh`` and ``sd`` are used percents for the 5-hour and 7-day windows.
+    """
+    folder = claude_desktop_dir()
+    if folder is None:
+        return None
+    path = folder / "plan-usage-history.json"
+    if not path.is_file():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return None
+    samples = payload.get("samples") if isinstance(payload, dict) else None
+    if not isinstance(samples, list):
+        return None
+    chosen: dict | None = None
+    chosen_at: float | None = None
+    for sample in samples:
+        if not isinstance(sample, dict):
+            continue
+        usage = sample.get("u") if isinstance(sample.get("u"), dict) else {}
+        if _claude_used_percent(usage.get("fh")) is None and _claude_used_percent(usage.get("sd")) is None:
+            continue
+        stamp = as_float(sample.get("t"))
+        if stamp is None:
+            continue
+        if stamp > 1e12:
+            stamp /= 1000.0
+        if chosen_at is None or stamp >= chosen_at:
+            chosen = usage
+            chosen_at = stamp
+    if chosen is None or chosen_at is None:
+        return None
+    if time.time() - chosen_at > max_age_secs:
+        return None
+
+    def window(used: object, hint: str) -> dict:
+        used_pct = _claude_used_percent(used)
+        remaining = max(0.0, 100.0 - used_pct) if used_pct is not None else None
+        return {
+            "used_percent": used_pct,
+            "remaining_percent": remaining,
+            "resets_at": None,
+            "hint": hint,
+        }
+
+    primary = window(chosen.get("fh"), "5 小时窗口")
+    secondary = window(chosen.get("sd"), "7 天窗口")
+    if primary.get("remaining_percent") is None and secondary.get("remaining_percent") is None:
+        return None
+    return {
+        "source_status": SOURCE_OK,
+        "plan_type": None,
+        "primary": primary,
+        "secondary": secondary,
+        "models": {},
+        "extra_usage_percent": None,
+        "errors": None,
+    }
+
+
+def _remember_claude(result: dict) -> dict:
+    global _claude_cached, _claude_cached_until
+    _claude_cached = result
+    _claude_cached_until = time.time() + CLAUDE_POLL_SECS
+    return result
+
+
 def fetch_claude() -> dict | None:
+    if _claude_cached is not None and time.time() < _claude_cached_until:
+        return _claude_cached
     try:
         session = load_claude_auth()
     except RuntimeError as exc:
@@ -1649,6 +1728,18 @@ def fetch_claude() -> dict | None:
             if session.get("mode") != "oauth":
                 raise RuntimeError("Claude 登录已过期，请先在 Claude Code 中运行 /login")
             payload = _claude_get(str(session.get("access_token") or ""))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            history = _claude_history_result()
+            if history is not None:
+                return _remember_claude(history)
+            return _remember_claude(
+                {
+                    "source_status": SOURCE_ERROR,
+                    "errors": {"claude": "Claude 额度接口暂时繁忙，请稍后再试"},
+                }
+            )
+        return {"source_status": SOURCE_ERROR, "errors": {"claude": redact_sensitive_text(exc)}}
     except Exception as exc:
         return {"source_status": SOURCE_ERROR, "errors": {"claude": redact_sensitive_text(exc)}}
     primary = _claude_bucket(payload.get("five_hour"), hint="5 小时窗口")
@@ -1671,15 +1762,17 @@ def fetch_claude() -> dict | None:
     extra_usage = payload.get("extra_usage") if isinstance(payload.get("extra_usage"), dict) else {}
     extra_used = _claude_used_percent(extra_usage.get("utilization")) if extra_usage.get("is_enabled") else None
     usable = primary.get("remaining_percent") is not None or secondary.get("remaining_percent") is not None or bool(models)
-    return {
-        "source_status": SOURCE_OK if usable else SOURCE_ERROR,
-        "plan_type": plan,
-        "primary": primary,
-        "secondary": secondary,
-        "models": models,
-        "extra_usage_percent": extra_used,
-        "errors": None if usable else {"claude": "Claude 接口未返回有效额度数据"},
-    }
+    return _remember_claude(
+        {
+            "source_status": SOURCE_OK if usable else SOURCE_ERROR,
+            "plan_type": plan,
+            "primary": primary,
+            "secondary": secondary,
+            "models": models,
+            "extra_usage_percent": extra_used,
+            "errors": None if usable else {"claude": "Claude 接口未返回有效额度数据"},
+        }
+    )
 
 
 def get_json(url: str, token: str) -> dict:
@@ -1822,7 +1915,7 @@ def snapshot() -> dict:
     if errors.get("claude"):
         sources["claude"]["error"] = errors["claude"]
 
-    return {
+    snap = {
         "status": status,
         "sources": sources,
         "fetched_at": now.isoformat(),
@@ -1836,6 +1929,135 @@ def snapshot() -> dict:
         "claude": claude,
         "errors": errors or None,
     }
+    return retain_last_good_sources(snap)
+
+
+_TRANSIENT_ERROR_MARKERS = (
+    "429",
+    "500",
+    "502",
+    "503",
+    "504",
+    "timeout",
+    "timed out",
+    "temporarily",
+    "urlopen error",
+    "暂时繁忙",
+)
+_RETAIN_MAX_AGE_SECS = 6 * 60 * 60
+
+
+def _is_transient_provider_error(text: object) -> bool:
+    low = str(text or "").lower()
+    return any(marker in low for marker in _TRANSIENT_ERROR_MARKERS)
+
+
+def _snapshot_age_secs(snap: dict) -> float | None:
+    fetched = snap.get("fetched_at")
+    if not isinstance(fetched, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(fetched.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (datetime.now(timezone.utc) - moment).total_seconds()
+
+
+def _load_previous_snapshot() -> dict | None:
+    path = data_dir() / "usage.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    age = _snapshot_age_secs(payload)
+    if age is None or age < 0 or age > _RETAIN_MAX_AGE_SECS:
+        return None
+    return payload
+
+
+def _cursor_has_numbers(cursor: dict | None) -> bool:
+    if not isinstance(cursor, dict):
+        return False
+    bot = (cursor.get("grok_bot") or {}).get("remaining_percent")
+    monthly = cursor.get("cursor_monthly") or {}
+    pools = (
+        bot,
+        (monthly.get("cursor_models") or {}).get("remaining_percent"),
+        (monthly.get("other_models") or {}).get("remaining_percent"),
+    )
+    return any(value is not None for value in pools)
+
+
+def _window_has_numbers(block: dict | None) -> bool:
+    if not isinstance(block, dict):
+        return False
+    return (block.get("primary") or {}).get("remaining_percent") is not None or (
+        block.get("secondary") or {}
+    ).get("remaining_percent") is not None
+
+
+def _previous_source_is_usable(previous: dict, name: str) -> bool:
+    status = ((previous.get("sources") or {}).get(name) or {}).get("status")
+    if status != SOURCE_OK:
+        return False
+    if name == "grok":
+        return previous.get("remaining_percent") is not None
+    if name == "cursor":
+        return _cursor_has_numbers(previous.get("cursor"))
+    if name == "codex":
+        return _window_has_numbers(previous.get("codex"))
+    if name == "claude":
+        return _window_has_numbers(previous.get("claude"))
+    return False
+
+
+def retain_last_good_sources(snap: dict, previous: dict | None = None) -> dict:
+    """Keep the last good numbers when one provider has a temporary failure.
+
+    A logged-out source stays unavailable. Auth and decrypt errors stay visible.
+    Only rate limits, timeouts, and 5xx responses fall back to the previous
+    successful reading, and only for six hours.
+    """
+    prior = _load_previous_snapshot() if previous is None else previous
+    if not isinstance(prior, dict):
+        return snap
+    errors = dict(snap.get("errors") or {})
+    sources = snap.setdefault("sources", {})
+    for name, error_key in (
+        ("grok", "grok"),
+        ("cursor", "cursor"),
+        ("codex", "codex"),
+        ("claude", "claude"),
+    ):
+        current = sources.get(name) or {}
+        if current.get("status") != SOURCE_ERROR:
+            continue
+        if not _is_transient_provider_error(current.get("error") or errors.get(error_key)):
+            continue
+        if not _previous_source_is_usable(prior, name):
+            continue
+        if name == "grok":
+            for key in ("plan", "period", "used_percent", "remaining_percent", "products_used_percent"):
+                if key in prior:
+                    snap[key] = prior[key]
+        else:
+            snap[name] = prior.get(name)
+        sources[name] = {"status": SOURCE_OK, "retained": True}
+        errors.pop(error_key, None)
+    snap["errors"] = errors or None
+    states = [((snap.get("sources") or {}).get(name) or {}).get("status") for name in ("grok", "cursor", "codex", "claude")]
+    active = [state for state in states if state != SOURCE_UNAVAILABLE]
+    if not active:
+        snap["status"] = STATUS_FAILED
+    elif all(state == SOURCE_OK for state in active):
+        snap["status"] = STATUS_COMPLETE
+    elif any(state == SOURCE_OK for state in active):
+        snap["status"] = STATUS_PARTIAL
+    else:
+        snap["status"] = STATUS_FAILED
+    return snap
 
 
 def write_snapshot(snap: dict) -> bool:
