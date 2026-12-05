@@ -14,7 +14,7 @@ class BuildConfigTests(unittest.TestCase):
         self.assertNotIn("('assets', 'assets')", spec)
         self.assertIn("('skins', 'skins')", spec)
         self.assertIn("'watch_apps'", spec)
-        self.assertIn("skins/original/app.ico", spec)
+        self.assertIn("skins/crt-crab/app.ico", spec)
 
     def test_pack_script_builds_the_spec_without_duplicate_cli_options(self) -> None:
         script = (ROOT / "pack-windows.ps1").read_text(encoding="utf-8")

@@ -4,6 +4,14 @@ The MIT License in [LICENSE](LICENSE) applies to source code only. It does not
 grant rights to third-party characters, fan themes, reference images, icons,
 fonts, or other media distributed with or used to create this project.
 
+## CRT Crab theme
+
+The original `skins/crt-crab/` theme is project artwork assembled from
+AI-generated key poses and hand-designed pixel motion and screen graphics.
+It may be redistributed with AI Quota Pet under the same MIT terms as the
+source code. It does not include third-party provider logos. The editable pose
+sheet and atlas generator are documented in [the art source guide](docs/art/crt-crab/README.md).
+
 ## Original theme
 
 The `skins/original/` theme is an original project asset. Unless a file states
