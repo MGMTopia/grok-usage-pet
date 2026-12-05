@@ -15,7 +15,7 @@ os.environ["GROK_HOME"] = str(Path(_IMPORT_ROOT.name) / "grok")
 _HOME_PATCH = mock.patch.object(Path, "home", return_value=Path(_IMPORT_ROOT.name) / "home")
 _HOME_PATCH.start()
 
-from PIL import Image  # noqa: E402
+from PIL import Image, ImageChops  # noqa: E402
 
 import fetch_usage  # noqa: E402
 import pet  # noqa: E402
@@ -107,6 +107,31 @@ class SourceSmokeTests(unittest.TestCase):
                         if bounds:
                             left, top, right, bottom = bounds
                             self.assertTrue(0 < left < right < width and 0 < top < bottom < height)
+
+    def test_crt_crab_gaze_and_screen_effects_stay_in_place(self) -> None:
+        with Image.open(pet.skin_atlas_path("crt-crab")) as atlas:
+            def visible_frame(row: int, column: int) -> Image.Image:
+                x, y = column * 192, row * 208
+                sprite = atlas.crop((x, y, x + 192, y + 208))
+                backdrop = Image.new("RGBA", sprite.size, "#E8DED1")
+                backdrop.alpha_composite(sprite)
+                return backdrop.convert("RGB")
+
+            blank_screen = visible_frame(0, 4)
+            sleepy_screen = visible_frame(0, 3)
+            self.assertEqual(ImageChops.difference(blank_screen, sleepy_screen).getbbox(), (89, 75, 99, 85))
+
+            refresh = [visible_frame(7, i) for i in range(6)]
+            dot_changes = ((86, 83, 89, 86), None, (94, 85, 97, 88), None, (102, 87, 105, 90))
+            for previous, current, expected in zip(refresh, refresh[1:], dot_changes, strict=False):
+                self.assertEqual(ImageChops.difference(previous, current).getbbox(), expected)
+
+            looks = [visible_frame(row, column) for row in (9, 10) for column in range(8)]
+            self.assertEqual(len({frame.tobytes() for frame in looks}), 16)
+            for index, frame in enumerate(looks[1:], start=1):
+                with self.subTest(look_direction=index):
+                    left, top, right, bottom = ImageChops.difference(looks[0], frame).getbbox()
+                    self.assertTrue(54 <= left < right <= 92 and 113 <= top < bottom <= 121)
 
     def test_skin_themes_are_distinct_and_invalid_tokens_fall_back(self) -> None:
         try:
