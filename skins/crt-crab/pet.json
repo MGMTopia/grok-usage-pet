@@ -5,7 +5,7 @@
   "spritesheetPath": "spritesheet.webp",
   "icon": "app.ico",
   "iconPng": "app.png",
-  "spriteVersionNumber": 1,
+  "spriteVersionNumber": 2,
   "spriteEdgeMode": "matte-free",
   "theme": {
     "preset": "soft",
