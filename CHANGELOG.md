@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep CRT Crab's screen frame and eyes stable during animation. Remove
+  leftover pixels from the CRT glyphs and align the cursor and refresh dots.
+
 ## 0.3.20 — 2026-12-05
 
 Keep Claude quota on screen without a separate real-time channel. Git tag: `v0.3.20`.
