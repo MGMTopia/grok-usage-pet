@@ -1110,7 +1110,7 @@ def sync_watcher() -> None:
     ps1 = fu.install_dir() / "register_watch.ps1"
     if not ps1.exists():
         return
-    action = "Enable" if (grok_autostart_on() or cursor_autostart_on()) else "Disable"
+    action = "Enable" if any_autostart_on() else "Disable"
     kwargs = {}
     if os.name == "nt":
         kwargs["creationflags"] = CREATE_NO_WINDOW
@@ -1141,6 +1141,30 @@ def grok_autostart_on() -> bool:
 
 def cursor_autostart_on() -> bool:
     return cursor_hooks.is_enabled(CURSOR_HOOK_FILE, cursor_hook_command())
+
+
+def _desktop_autostart_on(kind: str) -> bool:
+    system = load_state().get("system") or {}
+    return bool(system.get(f"autostart_{kind}"))
+
+
+def chatgpt_autostart_on() -> bool:
+    return _desktop_autostart_on("chatgpt")
+
+
+def claude_autostart_on() -> bool:
+    return _desktop_autostart_on("claude")
+
+
+def any_autostart_on() -> bool:
+    return grok_autostart_on() or cursor_autostart_on() or chatgpt_autostart_on() or claude_autostart_on()
+
+
+def set_desktop_autostart(kind: str, enabled: bool) -> None:
+    system = dict(load_state().get("system") or {})
+    system[f"autostart_{kind}"] = bool(enabled)
+    save_state({"system": system})
+    sync_watcher()
 
 
 def uninstall_cursor_hook() -> None:
@@ -3288,9 +3312,13 @@ class UsagePet:
         inner = card()
         self._grok_start_var = tk.BooleanVar(value=grok_autostart_on())
         self._cursor_start_var = tk.BooleanVar(value=cursor_autostart_on())
+        self._chatgpt_start_var = tk.BooleanVar(value=chatgpt_autostart_on())
+        self._claude_start_var = tk.BooleanVar(value=claude_autostart_on())
         add_switch(inner, _t("startup.grok", "随 Grok Build 启动"), self._grok_start_var, self._on_toggle_grok_start)
         add_switch(inner, _t("startup.cursor", "随 Cursor 启动"), self._cursor_start_var, self._on_toggle_cursor_start)
-        hint(_t("startup.hint", "打开 Grok 或 Cursor 后几秒内出现。登录 Windows 后会在后台等待这两个软件。"))
+        add_switch(inner, _t("startup.chatgpt", "随 ChatGPT 桌面版启动"), self._chatgpt_start_var, self._on_toggle_chatgpt_start)
+        add_switch(inner, _t("startup.claude", "随 Claude 桌面版启动"), self._claude_start_var, self._on_toggle_claude_start)
+        hint(_t("startup.hint", "打开已勾选的桌面程序后几秒内出现。只看进程名，不读命令行，也不读账号。Claude Code 与桌面版同名，打开命令行时也可能出现。"))
 
         heading("update")
         inner = card()
@@ -3395,6 +3423,10 @@ class UsagePet:
             return
         self._grok_start_var.set(grok_autostart_on())
         self._cursor_start_var.set(cursor_autostart_on())
+        if hasattr(self, "_chatgpt_start_var"):
+            self._chatgpt_start_var.set(chatgpt_autostart_on())
+        if hasattr(self, "_claude_start_var"):
+            self._claude_start_var.set(claude_autostart_on())
         if hasattr(self, "_check_updates_var"):
             self._check_updates_var.set(self.check_updates)
         if hasattr(self, "_update_status"):
@@ -3542,6 +3574,12 @@ class UsagePet:
         self._cursor_start_var.set(cursor_autostart_on())
         sync_watcher()
 
+    def _on_toggle_chatgpt_start(self) -> None:
+        set_desktop_autostart("chatgpt", bool(self._chatgpt_start_var.get()))
+
+    def _on_toggle_claude_start(self) -> None:
+        set_desktop_autostart("claude", bool(self._claude_start_var.get()))
+
     def _update_status_text(self) -> str:
         lang = getattr(self, "language", "zh-CN")
         if self._update_busy:
@@ -3682,7 +3720,7 @@ class UsagePet:
             prepared = payload
 
             def launch() -> None:
-                restart_watcher = grok_autostart_on() or cursor_autostart_on()
+                restart_watcher = any_autostart_on()
                 try:
                     stop_app_processes()
                     app_update.launch_apply(
