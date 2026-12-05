@@ -41,9 +41,10 @@ class SourceSmokeTests(unittest.TestCase):
         self.assertEqual(set(pet.build_pools(snap)), {"sg", "bot", "cm", "om", "cx", "cl"})
 
     def test_default_skin_metadata_matches_sprite_dimensions(self) -> None:
-        spec = json.loads((ROOT / "skins" / "original" / "pet.json").read_text(encoding="utf-8"))
+        folder = ROOT / "skins" / pet.DEFAULT_SKIN_ID
+        spec = json.loads((folder / "pet.json").read_text(encoding="utf-8"))
         atlas = spec["atlas"]
-        sprite = ROOT / "skins" / "original" / spec["spritesheetPath"]
+        sprite = folder / spec["spritesheetPath"]
         with Image.open(sprite) as image:
             self.assertEqual(image.size, (atlas["width"], atlas["height"]))
             image.verify()
@@ -74,16 +75,38 @@ class SourceSmokeTests(unittest.TestCase):
                 pet._open_skin_image(path, {"WEBP"}, expected_size=(8, 8))
             )
 
-    def test_original_is_the_default_and_first_theme(self) -> None:
+    def test_crt_crab_is_the_default_and_pip_is_still_selectable(self) -> None:
         specs = pet.list_skins()
         self.assertGreaterEqual(len(specs), 2)
-        self.assertEqual(pet.DEFAULT_SKIN_ID, "original")
-        self.assertEqual(specs[0]["id"], "original")
-        self.assertEqual(pet.activate_skin("missing-theme"), "original")
-        self.assertEqual(pet.activate_skin("..\\evil"), "original")
-        self.assertEqual(pet.activate_skin("../evil"), "original")
+        self.assertEqual(pet.DEFAULT_SKIN_ID, "crt-crab")
+        self.assertEqual(specs[0]["id"], "crt-crab")
+        self.assertEqual(pet.activate_skin("original"), "original")
+        self.assertEqual(pet.activate_skin("missing-theme"), "crt-crab")
+        self.assertEqual(pet.activate_skin("..\\evil"), "crt-crab")
+        self.assertEqual(pet.activate_skin("../evil"), "crt-crab")
         self.assertFalse(pet.skin_ready(".."))
         self.assertFalse(pet.skin_ready("original/../../evil"))
+
+    def test_crt_crab_atlas_has_art_only_in_declared_cells(self) -> None:
+        spec = pet.load_skin_spec("crt-crab")
+        atlas = spec["atlas"]
+        used = {
+            action["row"]: action["frames"] for action in spec["animations"].values()
+        }
+        used.update(dict.fromkeys(spec["look"]["rows"], spec["look"]["framesPerRow"]))
+        with Image.open(pet.skin_atlas_path("crt-crab")) as image:
+            self.assertEqual(image.mode, "RGBA")
+            alpha = image.getchannel("A")
+            width, height = atlas["cellWidth"], atlas["cellHeight"]
+            for row in range(atlas["rows"]):
+                for column in range(atlas["columns"]):
+                    with self.subTest(row=row, column=column):
+                        x, y = column * width, row * height
+                        bounds = alpha.crop((x, y, x + width, y + height)).getbbox()
+                        self.assertEqual(bool(bounds), column < used.get(row, 0))
+                        if bounds:
+                            left, top, right, bottom = bounds
+                            self.assertTrue(0 < left < right < width and 0 < top < bottom < height)
 
     def test_skin_themes_are_distinct_and_invalid_tokens_fall_back(self) -> None:
         try:

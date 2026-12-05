@@ -127,7 +127,7 @@ Copy-Item -LiteralPath $pyInstallerLicense -Destination (Join-Path $thirdPartyDi
 Copy-Item -LiteralPath $tclTkLicense.FullName -Destination (Join-Path $thirdPartyDir "TCL_TK_LICENSE.txt") -Force
 
 $skinRoot = Join-Path $out "_internal\skins"
-$releaseSkins = @("original", "megumi-kato", "chujiu")
+$releaseSkins = @("crt-crab", "original", "megumi-kato", "chujiu")
 $allowedSkinFiles = @("pet.json", "spritesheet.webp", "app.ico", "app.png")
 $packedSkinDirs = @(Get-ChildItem -LiteralPath $skinRoot -Directory | ForEach-Object { $_.Name })
 $extraSkins = @($packedSkinDirs | Where-Object { $releaseSkins -notcontains $_ })

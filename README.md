@@ -8,7 +8,7 @@
 
 Windows 上的非官方额度桌宠，用来看 SuperGrok 周额度、Grok Bot 周额度、Cursor 月额度、Codex 余量，以及 Claude Code 订阅的 5 小时和周额度。不是 xAI、Cursor、OpenAI 或 Anthropic 官方软件。程序代码是 MIT；角色素材见 [ASSETS_NOTICE.md](ASSETS_NOTICE.md)。
 
-当前打包三套形象：**Original / Pip**（默认原创）、**布偶猫初九**（原创）、**Megumi Kato**（可选非官方同人）。右键 → 设置 → 形象 切换。上面的预览仍是默认 Pip。
+源码的新装默认形象是 **旧壳寄居蟹**。右键 → 设置 → 形象 可切换经典 **Original / Pip**、**布偶猫初九**及非官方同人 **Megumi Kato**。下方的 v0.3.19 下载包和上方预览使用经典 Pip。
 
 更完整的中文说明：[使用说明.txt](使用说明.txt) · [README.zh-CN.md](README.zh-CN.md)
 
@@ -53,7 +53,7 @@ Python is not required.
 2. Sign in to at least one source (`grok login`, Cursor, ChatGPT-plan `codex login`, or Claude Code `/login`).
 3. Double-click `GrokUsagePet.exe`.
 
-The zip includes three skins: **Original / Pip** (default, original), **布偶猫初九** (original ragdoll-cat companion), and **Megumi Kato** (optional unofficial fan theme). Switch them in Settings → Appearance. The preview GIF above stays the default Pip character.
+The v0.3.19 zip includes **Original / Pip**, **布偶猫初九**, and the unofficial **Megumi Kato** fan theme. The current source adds **CRT Crab** as the default for fresh installs. Saved skin choices carry forward, and the included skins are available in Settings → Appearance. The GIF above shows Pip.
 
 Windows 10/11.
 
@@ -141,7 +141,8 @@ Do not copy `auth.json`, Claude `.credentials.json`, Cursor `state.vscdb`, or `p
 - `app_update.py` — GitHub Release check and verified zip install
 - `tests/` — offline unit and smoke tests
 - `skins/megumi-kato/` — complete example skin
-- `skins/original/` — complete default Original/Pip skin
+- `skins/crt-crab/` — default CRT Crab skin ([art source and rebuild guide](docs/art/crt-crab/README.md))
+- `skins/original/` — classic Original/Pip skin
 - `skins/chujiu/` — complete 布偶猫初九 skin
 - `packaging/windows/` — portable launcher and watcher registration files
 - `docs/preview.gif` — README animation, regenerated with `docs/make_preview_gif.py`

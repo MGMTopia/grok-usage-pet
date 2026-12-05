@@ -32,7 +32,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['skins/original/app.ico'],
+    icon=['skins/crt-crab/app.ico'],
 )
 coll = COLLECT(
     exe,

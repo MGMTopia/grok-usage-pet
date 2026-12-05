@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add CRT Crab as the default skin for fresh installs, with a matching app icon,
+  theme colors, and animated terminal. Existing skin selections carry forward,
+  and Pip remains available in Settings → Appearance.
+
 ## 0.3.19 — 2026-12-04
 
 Show Claude Code subscription quota from the local login. Git tag: `v0.3.19`.
