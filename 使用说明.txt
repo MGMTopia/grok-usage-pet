@@ -1,7 +1,7 @@
 AI Quota Pet / AI 额度桌宠
 ==============
 
-版本：0.3.21（GitHub 标签 v0.3.21）
+版本：0.3.22（GitHub 标签 v0.3.22）
 
 看 SuperGrok 周额度、Grok Bot 周额度、Cursor 两个月额度池，以及 Codex 和 Claude（一条上 5 小时同色、周额度略深）的透明桌宠。
 不是 xAI / Cursor / OpenAI / Anthropic 官方软件。账单接口以后可能会变。
@@ -11,7 +11,7 @@ AI Quota Pet / AI 额度桌宠
 
 即插即用
 --------
-1. 解压整个「GrokUsagePet-v0.3.21-Windows-x64」文件夹，不要只拷贝 exe。
+1. 解压整个「GrokUsagePet-v0.3.22-Windows-x64」文件夹，不要只拷贝 exe。
 2. 本机先登录一次（登哪个就显示哪条；不必一直开着软件）：
    - SuperGrok：安装 Grok CLI 后运行  grok login
    - Grok Bot 和 Cursor 额度：打开 Cursor 并登录
@@ -23,7 +23,8 @@ AI Quota Pet / AI 额度桌宠
    - 用「语言」下拉菜单即时切换简体中文 / English，选择会自动保存
    - 切换形象时会先显示主题进度提示，新窗口完成后在原位置一次替换，不会闪出未完成窗口
    - 开关要显示的额度条
-   - 开关「随 Grok Build 启动」「随 Cursor 启动」
+   - 开关「随 Grok Build 启动」「随 Cursor 启动」「随 ChatGPT 桌面版启动」「随 Claude 桌面版启动」
+     ChatGPT 和 Claude 只看进程名，不读命令行，也不读账号。Claude Code 与桌面版同名，打开命令行时也可能出现。这两个开关默认关闭。
      打开后，启动或重新打开 Grok / Cursor 会出现宠物。右键退出后不会在软件仍运行时再被拉起，除非重新启动 Grok 或 Cursor，或自己再打开宠物。
 
 查额度

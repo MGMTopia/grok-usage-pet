@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Launch the pet when Grok or Cursor is running and autostart is enabled."""
+"""Launch the pet when a chosen desktop app is running.
+
+The watcher looks only at process names. It does not read command lines,
+window titles, or account files.
+"""
 
 from __future__ import annotations
 
@@ -16,8 +20,12 @@ import pet  # noqa: E402
 CREATE_NO_WINDOW = 0x08000000
 GROK_PROCS = {"grok.exe", "agent.exe"}
 CURSOR_PROCS = {"cursor.exe"}
+CHATGPT_PROCS = {"chatgpt.exe", "chatgpt"}
+CLAUDE_PROCS = {"claude.exe", "claude"}
 GROK_MAIN_PROCS = {"grok.exe"}
 CURSOR_MAIN_PROCS = {"cursor.exe"}
+CHATGPT_MAIN_PROCS = CHATGPT_PROCS
+CLAUDE_MAIN_PROCS = CLAUDE_PROCS
 DISMISS_NAME = "dismissed.json"
 
 
@@ -89,6 +97,10 @@ def want_launch(running: set[str]) -> bool:
         return True
     if pet.cursor_autostart_on() and running & CURSOR_PROCS:
         return True
+    if pet.chatgpt_autostart_on() and running & CHATGPT_PROCS:
+        return True
+    if pet.claude_autostart_on() and running & CLAUDE_PROCS:
+        return True
     return False
 
 
@@ -120,6 +132,8 @@ def mark_dismissed(procs: dict[str, set[int]] | None = None) -> None:
             "at": time.time(),
             "grok_pids": sorted(family_pids(procs, GROK_MAIN_PROCS)),
             "cursor_pids": sorted(family_pids(procs, CURSOR_MAIN_PROCS)),
+            "chatgpt_pids": sorted(family_pids(procs, CHATGPT_MAIN_PROCS)),
+            "claude_pids": sorted(family_pids(procs, CLAUDE_MAIN_PROCS)),
         }
     )
 
@@ -154,14 +168,18 @@ def allow_autostart(
         dismiss = load_dismiss()
     if not dismiss or not dismiss.get("dismissed"):
         return True
-    grok_now = family_pids(procs, GROK_MAIN_PROCS)
-    cursor_now = family_pids(procs, CURSOR_MAIN_PROCS)
-    saved_grok = _pid_set(dismiss.get("grok_pids"))
-    saved_cursor = _pid_set(dismiss.get("cursor_pids"))
-    if pet.grok_autostart_on() and grok_now and not grok_now <= saved_grok:
-        return True
-    if pet.cursor_autostart_on() and cursor_now and not cursor_now <= saved_cursor:
-        return True
+    families = (
+        (pet.grok_autostart_on, GROK_MAIN_PROCS, "grok_pids"),
+        (pet.cursor_autostart_on, CURSOR_MAIN_PROCS, "cursor_pids"),
+        (pet.chatgpt_autostart_on, CHATGPT_MAIN_PROCS, "chatgpt_pids"),
+        (pet.claude_autostart_on, CLAUDE_MAIN_PROCS, "claude_pids"),
+    )
+    for enabled, names, saved_key in families:
+        if not enabled():
+            continue
+        current = family_pids(procs, names)
+        if current and not current <= _pid_set(dismiss.get(saved_key)):
+            return True
     return False
 
 

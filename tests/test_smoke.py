@@ -311,6 +311,29 @@ class SourceSmokeTests(unittest.TestCase):
             self.assertTrue(watch_apps.allow_autostart({"grok.exe": {10}, "cursor.exe": {21}}, dismiss=dismiss))
             self.assertTrue(watch_apps.allow_autostart({"grok.exe": {10}}, dismiss=None))
 
+    def test_desktop_process_names_follow_without_reading_accounts(self) -> None:
+        dismiss = {"dismissed": True, "chatgpt_pids": [30], "claude_pids": [40]}
+        with (
+            mock.patch.object(pet, "grok_autostart_on", return_value=False),
+            mock.patch.object(pet, "cursor_autostart_on", return_value=False),
+            mock.patch.object(pet, "chatgpt_autostart_on", return_value=True),
+            mock.patch.object(pet, "claude_autostart_on", return_value=False),
+        ):
+            self.assertTrue(watch_apps.want_launch({"chatgpt.exe"}))
+            self.assertFalse(watch_apps.want_launch({"claude.exe"}))
+            self.assertFalse(watch_apps.allow_autostart({"chatgpt.exe": {30}}, dismiss=dismiss))
+            self.assertTrue(watch_apps.allow_autostart({"chatgpt.exe": {31}}, dismiss=dismiss))
+        with (
+            mock.patch.object(pet, "grok_autostart_on", return_value=False),
+            mock.patch.object(pet, "cursor_autostart_on", return_value=False),
+            mock.patch.object(pet, "chatgpt_autostart_on", return_value=False),
+            mock.patch.object(pet, "claude_autostart_on", return_value=True),
+        ):
+            self.assertTrue(watch_apps.want_launch({"claude"}))
+            self.assertFalse(watch_apps.want_launch({"chatgpt"}))
+            self.assertFalse(watch_apps.allow_autostart({"claude.exe": {40}}, dismiss=dismiss))
+            self.assertTrue(watch_apps.allow_autostart({"claude.exe": {41}}, dismiss=dismiss))
+
 
 class ReleaseSafetySmokeTests(unittest.TestCase):
     def test_existing_zip_contains_no_user_secrets(self) -> None:

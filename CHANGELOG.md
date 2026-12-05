@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.3.22 — 2026-12-05
+
+Start with the ChatGPT and Claude desktop apps by process name only. Git tag: `v0.3.22`.
+
+- Add settings switches that watch `ChatGPT.exe` and `claude.exe`. The check
+  reads no command lines, window titles, or account files.
+- Claude Code shares Claude's process name, so the command-line app can start
+  the pet when that switch is on. Both switches stay off until enabled.
+- Quitting the pet still suppresses relaunch until that desktop app starts again.
+
 ## 0.3.21 — 2026-12-05
 
 Keep CRT Crab's screen and eyes steady while it animates. Git tag: `v0.3.21`.
