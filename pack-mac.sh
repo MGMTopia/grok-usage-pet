@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 python3 -m pip install -q pillow pyinstaller
 python3 -m PyInstaller --noconfirm --clean --windowed --onedir \
   --name GrokUsagePet \
-  --icon skins/original/app.png \
+  --icon skins/crt-crab/app.png \
   --add-data "skins:skins" \
   --hidden-import fetch_usage \
   --hidden-import watch_apps \

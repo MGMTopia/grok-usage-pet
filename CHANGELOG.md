@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 0.3.20 — 2026-12-05
+
+Keep Claude quota on screen without a separate real-time channel. Git tag: `v0.3.20`.
+
+- Claude Code learns remaining quota from rate-limit headers on its own chat
+  responses. This pet is not on that path, so it reads the usage endpoint about
+  every 2 minutes instead of every minute. SuperGrok, Cursor, and Codex stay on
+  the one-minute refresh.
+- When that endpoint returns 429, show Claude Desktop's local usage sample
+  instead of clearing the bar.
+- When any provider hits a timeout, 429, or 5xx, keep that provider's last good
+  numbers for up to 6 hours. A missing login or a decrypt failure still clears
+  the bar.
+- Add CRT Crab as the default skin for fresh installs, with a matching app icon,
+  theme colors, and animated terminal. Existing skin selections carry forward,
+  and Pip remains available in Settings → Appearance.
+
 ## 0.3.19 — 2026-12-04
 
 Show Claude Code subscription quota from the local login. Git tag: `v0.3.19`.

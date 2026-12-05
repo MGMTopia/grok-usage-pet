@@ -82,6 +82,8 @@ class QuotaScenarioTests(unittest.TestCase):
                 self._run_scenario(grok, cursor, codex, claude, status)
 
     def _run_scenario(self, grok: str, cursor: str, codex: str, claude: str, status: str) -> None:
+        fu._claude_cached = None
+        fu._claude_cached_until = 0.0
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             grok_auth = root / "grok" / "auth.json"
@@ -175,6 +177,7 @@ class QuotaScenarioTests(unittest.TestCase):
                 mock.patch.object(fu, "codex_auth_file", return_value=codex_auth),
                 mock.patch.object(fu, "claude_credentials_file", return_value=claude_auth),
                 mock.patch.object(fu, "_read_claude_credman", return_value=credman),
+                mock.patch.object(fu, "claude_desktop_dir", return_value=None),
                 mock.patch.object(fu, "_read_claude_desktop_cache", return_value=desktop),
                 mock.patch.object(fu, "_claude_non_subscription_mode", return_value=None),
                 mock.patch.object(fu, "get_json", side_effect=get_json),

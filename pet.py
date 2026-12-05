@@ -60,7 +60,7 @@ RAISE_FILE = DATA_DIR / "pet.raise"
 STATE_FILE = DATA_DIR / "pet_state.json"
 SKINS_DIR = fu.resource_dir() / "skins"
 LEGACY_ASSETS = fu.resource_dir() / "assets"
-DEFAULT_SKIN_ID = "original"
+DEFAULT_SKIN_ID = "crt-crab"
 DEFAULT_THEME_PRESET = "soft"
 ASSETS = LEGACY_ASSETS
 SPRITE_EDGE_MODE = "matte-free"
@@ -477,7 +477,7 @@ def activate_skin(skin_id: str) -> str:
     fpr = int(look.get("framesPerRow") or 8)
     LOOK_ROWS = tuple((int(row), fpr) for row in rows)
     folder = skin_folder(skin_id)
-    if not (folder / ATLAS_NAME).exists() and skin_id == DEFAULT_SKIN_ID:
+    if not (folder / ATLAS_NAME).exists() and skin_id == "original":
         folder = LEGACY_ASSETS
     ASSETS = folder
     SPRITE_EDGE_MODE = str(spec["spriteEdgeMode"])

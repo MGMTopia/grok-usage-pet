@@ -19,6 +19,11 @@ _HOME_PATCH.start()
 import fetch_usage as fu  # noqa: E402
 import pet  # noqa: E402
 
+# This machine may have a fresh Claude Desktop usage history. Keep contract
+# tests on the mocked provider instead of that local file.
+_NO_CLAUDE_DESKTOP = mock.patch.object(fu, "claude_desktop_dir", return_value=None)
+_NO_CLAUDE_DESKTOP.start()
+
 
 def cursor_result(*, status: str = fu.SOURCE_OK) -> dict:
     return {
@@ -335,6 +340,10 @@ class CodexContractTests(unittest.TestCase):
 
 
 class ClaudeContractTests(unittest.TestCase):
+    def setUp(self) -> None:
+        fu._claude_cached = None
+        fu._claude_cached_until = 0.0
+
     def test_missing_claude_login_is_unavailable(self) -> None:
         with (
             mock.patch.object(fu, "_read_claude_credman", return_value=None),
@@ -389,6 +398,51 @@ class ClaudeContractTests(unittest.TestCase):
         self.assertNotIn("sk-ant-drefresh", dumped)
         self.assertNotIn(account, dumped)
         self.assertNotIn("spend", dumped)
+
+    def test_rate_limit_uses_desktop_history_and_hides_account(self) -> None:
+        account = "history-account-private"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            root.mkdir(exist_ok=True)
+            (root / "plan-usage-history.json").write_text(
+                json.dumps(
+                    {
+                        "version": 2,
+                        "samples": [
+                            {"t": 1_700_000_000_000, "org": account, "u": {"fh": 9, "sd": 2}},
+                            {"t": int(fu.time.time() * 1000), "org": account, "u": {"fh": 27, "sd": 9}},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            limited = fu.urllib.error.HTTPError(
+                fu.CLAUDE_USAGE_URL,
+                429,
+                "Too Many Requests",
+                hdrs=None,
+                fp=None,
+            )
+            fu._claude_cached = None
+            fu._claude_cached_until = 0.0
+            try:
+                with (
+                    mock.patch.object(fu, "claude_desktop_dir", return_value=root),
+                    mock.patch.object(fu, "load_claude_auth", return_value={"mode": "oauth", "access_token": "claude-live-token", "subscription": "pro"}),
+                    mock.patch.object(fu, "_claude_get", side_effect=limited) as getter,
+                ):
+                    result = fu.fetch_claude()
+                    again = fu.fetch_claude()
+                self.assertEqual(getter.call_count, 1)
+                self.assertEqual(result["primary"]["remaining_percent"], 73.0)
+                self.assertEqual(result["secondary"]["remaining_percent"], 91.0)
+                self.assertEqual(again["primary"]["remaining_percent"], 73.0)
+                dumped = json.dumps(result)
+                self.assertNotIn(account, dumped)
+                self.assertNotIn("claude-live-token", dumped)
+            finally:
+                fu._claude_cached = None
+                fu._claude_cached_until = 0.0
 
     @unittest.skipUnless(os.name == "nt", "AES-GCM helpers are Windows-only")
     def test_safe_storage_roundtrip_does_not_keep_plaintext(self) -> None:
@@ -511,6 +565,90 @@ class ClaudeContractTests(unittest.TestCase):
             fu._claude_https_url(fu.CLAUDE_USAGE_URL, host=fu.CLAUDE_USAGE_HOST, path="/api/oauth/usage"),
             fu.CLAUDE_USAGE_URL,
         )
+
+
+class LastGoodRetentionTests(unittest.TestCase):
+    def test_transient_errors_keep_each_previous_source(self) -> None:
+        previous = {
+            "fetched_at": "2030-01-01T00:00:00+00:00",
+            "sources": {
+                "grok": {"status": fu.SOURCE_OK},
+                "cursor": {"status": fu.SOURCE_OK},
+                "codex": {"status": fu.SOURCE_OK},
+                "claude": {"status": fu.SOURCE_OK},
+            },
+            "plan": "SuperGrok",
+            "period": {"end": "2030-01-08T00:00:00Z"},
+            "used_percent": 20.0,
+            "remaining_percent": 80.0,
+            "products_used_percent": {},
+            "cursor": {
+                "grok_bot": {"remaining_percent": 70.0},
+                "cursor_monthly": {
+                    "cursor_models": {"remaining_percent": 60.0},
+                    "other_models": {"remaining_percent": 50.0},
+                },
+            },
+            "codex": {"primary": {"remaining_percent": 75.0}, "secondary": {"remaining_percent": 90.0}},
+            "claude": {"primary": {"remaining_percent": 91.0}, "secondary": {"remaining_percent": 98.0}},
+        }
+        # fetched_at is in the future relative to the test clock only if the
+        # machine clock is before 2030. Use a timestamp a minute ago instead.
+        from datetime import datetime, timedelta, timezone
+
+        previous["fetched_at"] = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        fresh = {
+            "status": fu.STATUS_FAILED,
+            "sources": {
+                "grok": {"status": fu.SOURCE_ERROR, "error": "HTTP Error 503"},
+                "cursor": {"status": fu.SOURCE_ERROR, "error": "timed out"},
+                "codex": {"status": fu.SOURCE_UNAVAILABLE, "error": "未找到 Codex 登录"},
+                "claude": {"status": fu.SOURCE_ERROR, "error": "HTTP Error 429: Too Many Requests"},
+            },
+            "remaining_percent": None,
+            "cursor": {"source_status": fu.SOURCE_ERROR},
+            "codex": None,
+            "claude": {"source_status": fu.SOURCE_ERROR},
+            "errors": {
+                "grok": "HTTP Error 503",
+                "cursor": "timed out",
+                "codex": "未找到 Codex 登录",
+                "claude": "HTTP Error 429: Too Many Requests",
+            },
+        }
+        kept = fu.retain_last_good_sources(fresh, previous)
+        self.assertEqual(kept["remaining_percent"], 80.0)
+        self.assertEqual(kept["cursor"]["grok_bot"]["remaining_percent"], 70.0)
+        self.assertEqual(kept["claude"]["primary"]["remaining_percent"], 91.0)
+        self.assertIsNone(kept["codex"])
+        self.assertEqual(kept["sources"]["codex"]["status"], fu.SOURCE_UNAVAILABLE)
+        self.assertTrue(kept["sources"]["claude"]["retained"])
+        self.assertNotIn("claude", kept["errors"])
+
+    def test_login_errors_are_not_replaced_with_old_numbers(self) -> None:
+        previous = {
+            "fetched_at": "2030-01-01T00:00:00+00:00",
+            "sources": {"grok": {"status": fu.SOURCE_OK}, "claude": {"status": fu.SOURCE_OK}},
+            "remaining_percent": 80.0,
+            "claude": {"primary": {"remaining_percent": 91.0}, "secondary": {"remaining_percent": 98.0}},
+        }
+        from datetime import datetime, timedelta, timezone
+
+        previous["fetched_at"] = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        fresh = {
+            "status": fu.STATUS_FAILED,
+            "sources": {
+                "grok": {"status": fu.SOURCE_ERROR, "error": "Grok 登录已过期，请先运行 grok login"},
+                "claude": {"status": fu.SOURCE_UNAVAILABLE, "error": "未找到 Claude 登录"},
+            },
+            "remaining_percent": None,
+            "claude": None,
+            "errors": {"grok": "Grok 登录已过期，请先运行 grok login", "claude": "未找到 Claude 登录"},
+        }
+        kept = fu.retain_last_good_sources(fresh, previous)
+        self.assertIsNone(kept["remaining_percent"])
+        self.assertIsNone(kept["claude"])
+        self.assertEqual(kept["sources"]["claude"]["status"], fu.SOURCE_UNAVAILABLE)
 
 
 class SnapshotStorageTests(unittest.TestCase):

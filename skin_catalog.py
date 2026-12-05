@@ -14,7 +14,7 @@ DEFAULT_ATLAS = {
     "columns": 8,
     "rows": 11,
 }
-RELEASE_SKIN_IDS = ("original", "megumi-kato", "chujiu")
+RELEASE_SKIN_IDS = ("crt-crab", "original", "megumi-kato", "chujiu")
 MAX_ATLAS_DIMENSION = 4096
 MAX_ATLAS_PIXELS = 16_777_216
 MAX_ATLAS_GRID = 64
