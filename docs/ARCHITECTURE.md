@@ -5,6 +5,7 @@ AI Quota Pet has two independent product layers:
 ```text
 AI Quota Pet
 ├── Pet engine
+│   ├── CRT Crab theme (default)
 │   ├── Original / Pip theme
 │   ├── 布偶猫初九 theme
 │   └── Megumi Kato fan theme
@@ -19,8 +20,10 @@ AI Quota Pet
 into `complete`, `partial`, or `failed` snapshots from SuperGrok, Cursor
 (Grok Bot plus two monthly pools), ChatGPT-login Codex, and Claude Code
 subscription quota. `snapshot_store.py`
-writes usable snapshots atomically into the OS app-data folder and retains the
-last usable result when every provider fails.
+writes snapshots atomically into the OS app-data folder. When a refresh falls
+back to the previous reading, the UI marks that value with `~`. Explicitly
+unsupported or unrecognized quota responses clear the affected old readings.
+The X Subscription shared meter remains unsupported; see the [quota FAQ](QUOTA-FAQ.md).
 
 ## Pet engine
 
@@ -32,8 +35,8 @@ Manifests without `theme` retain the soft compatibility preset. Themes use the
 Codex-compatible v2 8×11 atlas contract: nine
 standard animation rows and sixteen look directions.
 
-The v0.3 structure makes `original` the default, ships `chujiu` as a second
-original theme, and keeps `megumi-kato` optional. Core startup must remain
+The v0.3 structure makes `crt-crab` the default, ships `original` and `chujiu` as
+additional original themes, and keeps `megumi-kato` optional. Core startup must remain
 functional when the fan theme is absent.
 
 ## Stage A core boundary

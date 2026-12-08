@@ -46,7 +46,9 @@ from pet_settings import (
     normalize_state,
 )
 from pet_view_model import (
+    GROK_USAGE_URL,
     POOL_META,
+    QUOTA_FAQ_URL,
     build_pools,
     format_pool_pct,
     pool_remainings,
@@ -1888,6 +1890,7 @@ class UsagePet:
         self._preview_mode = preview_snapshot is not None
         self.snap: dict | None = preview_snapshot
         self.error: str | None = None
+        self._quota_cached = False
         self.pinned = True if self._preview_mode else False
         self.skin_id = activate_skin(str(load_state().get("skin") or DEFAULT_SKIN_ID))
         self.enabled = load_enabled()
@@ -3297,16 +3300,23 @@ class UsagePet:
         hint(_t("clock.hint", "本地功能，不需要账号。展开后点顶部「时钟 / 额度」切换。闹钟按主题绘制，可倒计时或秒表。时间到会弹窗、跳跃，并响一声短提示音。") + permission)
 
         heading("quota")
-        inner = card()
         self._enabled_vars = {}
         settings_pools = build_pools(None, language=lang)
-        hint(_t("quota.legacy_hint", "旧版 Grok、Grok Bot 和 Cursor 额度默认关闭，仅旧套餐用户需要手动开启。The X Subscription 的共享周额度暂不支持自动查询，请到 grok.com/dashboard/usage 查看。"))
-        for key in BUBBLE_ROWS:
-            var = tk.BooleanVar(value=self.enabled.get(key, DEFAULT_ENABLED[key]))
-            self._enabled_vars[key] = var
-            meta = settings_pools[key]
-            legacy = _t("quota.legacy_suffix", "（旧套餐）") if key in LEGACY_QUOTA_SOURCE_IDS else ""
-            add_switch(inner, f"{meta['title']}{legacy}  {meta['tag']}", var, lambda k=key: self._on_toggle(k))
+
+        def quota_switches(parent, keys, *, legacy=False) -> None:
+            suffix = _t("quota.legacy_suffix", "（旧套餐）") if legacy else ""
+            for key in keys:
+                var = tk.BooleanVar(value=self.enabled.get(key, DEFAULT_ENABLED[key]))
+                self._enabled_vars[key] = var
+                meta = settings_pools[key]
+                add_switch(parent, f"{meta['title']}{suffix}  {meta['tag']}", var, lambda k=key: self._on_toggle(k))
+
+        quota_switches(card(), (key for key in BUBBLE_ROWS if key not in LEGACY_QUOTA_SOURCE_IDS))
+        hint(_t("quota.legacy_hint", "仅仍在使用旧套餐时开启以下项目。桌宠无法读取 The X Subscription 的共享周额度，请到 Grok 官方用量页查看。"))
+        legacy_card = card()
+        add_action(legacy_card, _t("quota.open_grok_usage", "打开 Grok 官方用量页"), lambda: self._open_url(GROK_USAGE_URL))
+        quota_switches(legacy_card, LEGACY_QUOTA_SOURCE_IDS, legacy=True)
+        add_action(legacy_card, _t("quota.open_faq", "额度帮助与支持范围"), lambda: self._open_url(QUOTA_FAQ_URL))
         quota_mod = self._modules.get("quota")
         perm = quota_mod.spec.permission_hint() if quota_mod is not None else ""
         permission = f" {perm}。" if lang == "zh-CN" and perm else " " + _t("quota.permission", "")
@@ -3948,6 +3958,7 @@ class UsagePet:
         if snap is not None and fu.snapshot_updates_display(snap):
             self.snap = snap
             self.error = err
+            self._quota_cached = False
             reaction = quota_fetch_oneshot(
                 self._remainings(),
                 error=bool(self.error),
@@ -3957,6 +3968,7 @@ class UsagePet:
                 self._play_module_reaction(reaction)
         else:
             self.error = err
+            self._quota_cached = self.snap is not None
         self._apply_layout()
         self.draw()
 
@@ -4061,7 +4073,7 @@ class UsagePet:
             self._draw_reset_tip()
 
     def _pools(self) -> dict:
-        return build_pools(self.snap, language=self.language)
+        return build_pools(self.snap, language=self.language, cached=getattr(self, "_quota_cached", False))
 
     def _draw_panel_tabs(self, c, x0: int, x1: int, y0: int, ui: dict) -> int:
         pad = 14

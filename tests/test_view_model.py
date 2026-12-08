@@ -102,12 +102,33 @@ class PetViewModelTests(unittest.TestCase):
             "other_models": {},
         }
         extra = cursor_extra(monthly, "other_models")
-        self.assertIn("套餐内 $1.25 / $20.00", extra)
-        self.assertTrue(any(line.startswith("按量付费") for line in extra))
+        self.assertIn("Cursor 套餐账单：$1.25 / $20.00", extra)
+        self.assertFalse(any(line.startswith("按量付费") for line in extra))
         self.assertFalse(any("On-Demand" in line or "display_message" in line for line in extra))
 
-    def test_invalid_reset_is_displayed_without_crashing(self) -> None:
-        self.assertEqual(format_reset("not-a-date"), ("not-a-date", ""))
+    def test_absent_or_invalid_reset_does_not_guess_a_time(self) -> None:
+        for value in (None, 123, "not-a-date", "2030-01-01T00:00:00"):
+            with self.subTest(value=value):
+                self.assertEqual(format_reset(value), ("重置时间未知", ""))
+        self.assertTrue(format_reset("2030-01-01T00:00:00Z")[0].startswith("重置 "))
+
+    def test_retained_reading_is_marked_without_marking_other_provider(self) -> None:
+        snap = {
+            "remaining_percent": 60,
+            "codex": {"primary": {"remaining_percent": 20}},
+            "sources": {"grok": {"status": "ok", "retained": True}},
+        }
+        pools = build_pools(snap)
+        self.assertEqual(format_pool_pct(pools["sg"]), "~60%")
+        self.assertIn("上次成功读数（~）", pool_tip_lines(pools["sg"]))
+        self.assertEqual(format_pool_pct(pools["cx"]), "20%  …")
+        self.assertEqual(format_pool_pct(build_pools(snap, cached=True)["cx"]), "~20%  …")
+
+    def test_no_legacy_allowance_does_not_display_free_spend_or_disabled_billing(self) -> None:
+        monthly = {"included_limit_cents": 2000, "included_used_cents": None, "on_demand_allowed": None}
+        self.assertEqual(cursor_extra(monthly, "other_models"), [])
+        monthly["on_demand_allowed"] = False
+        self.assertEqual(cursor_extra(monthly, "other_models"), ["按量付费 关"])
 
     def test_remaining_bar_level_matches_animation_thresholds(self) -> None:
         self.assertEqual(remaining_bar_level(0), "low")

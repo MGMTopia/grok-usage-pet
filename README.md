@@ -14,6 +14,8 @@ Windows 上的非官方额度桌宠，默认显示 Codex 和 Claude Code 订阅�
 
 **The X Subscription 暂不支持自动查询。** 已迁移或新开通统一套餐的用户请到 [Grok 用量页](https://grok.com/dashboard/usage) 查看共享周额度。旧 SuperGrok、Grok Bot 和 Cursor 的额度开关默认关闭；确认还在用兼容的旧套餐后，可在「设置 → 额度」手动启用。新版 Grok Build 的应用名称或 CLI 版本不代表账号已换套餐。
 
+[额度常见问题](docs/QUOTA-FAQ.md#中文)解释两项 Cursor 旧额度、Grok Bot 计费、空白读数和缓存标记。
+
 更完整的中文说明：[使用说明.txt](使用说明.txt) · [README.zh-CN.md](README.zh-CN.md)
 
 ## 安装
@@ -62,6 +64,8 @@ Python is not required.
 Hover over the pet to open the quota panel, then hover over a row to see its reset time. The clock, stopwatch, and countdown can be used independently of quota. Settings can start the pet with Grok Build, Cursor, ChatGPT, or Claude. The ChatGPT and Claude switches are off until enabled and detect only process names. Claude Code can trigger the Claude switch because it shares the process name.
 
 **The X Subscription quota is not supported.** Use the [Grok usage dashboard](https://grok.com/dashboard/usage) for its shared weekly allowance. In Settings → Quota, users with compatible legacy SuperGrok, Grok Bot, or Cursor plans can turn on the corresponding rows. These switches are off by default and reset once when upgrading from an older settings format. The already-published v0.3.22 ZIP can still show the old rows; turn them off in Settings if you have The X Subscription.
+
+See the [quota FAQ](docs/QUOTA-FAQ.md#english) for plan differences, blank rows, and cached readings.
 
 Windows 10/11.
 

@@ -719,7 +719,7 @@ def _empty_cursor_result(message: str, plan: str | None = None) -> dict:
             "included_limit_cents": None,
             "included_used_cents": None,
             "display_message": None,
-            "on_demand_allowed": True,
+            "on_demand_allowed": None,
             "cursor_models": {
                 "hint": "Composer / Cursor Grok 等自有模型",
                 "used_percent": None,
@@ -822,7 +822,9 @@ def fetch_cursor() -> dict | None:
             "included_limit_cents": limit_cents,
             "included_used_cents": included_cents,
             "display_message": bounded_service_text(period.get("displayMessage")),
-            "on_demand_allowed": not bool(hard.get("noUsageBasedAllowed")),
+            "on_demand_allowed": (
+                not hard["noUsageBasedAllowed"] if isinstance(hard.get("noUsageBasedAllowed"), bool) else None
+            ),
             "cursor_models": {
                 "hint": "Composer / Cursor Grok 等自有模型",
                 "used_percent": models_used,

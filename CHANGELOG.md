@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Link to the official Grok usage page and the quota FAQ from Settings.
+  Mark cached readings and avoid guessing reset times, on-demand status,
+  or billed amounts when the provider omits them.
+
 - Turn off legacy SuperGrok, Grok Bot, and Cursor meters and background reads
   by default. Reset those switches once on upgrade so old implicit defaults
   do not carry forward; compatible legacy users can opt back in from Settings.

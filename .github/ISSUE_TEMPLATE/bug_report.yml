@@ -8,6 +8,7 @@ body:
     attributes:
       value: |
         Thanks for helping improve AI Quota Pet. Never attach auth.json, .credentials.json, state.vscdb, access tokens, quota snapshots, personal paths, or full logs.
+        For quota reports, see [supported plans and what to include](https://github.com/MGMTopia/grok-usage-pet/blob/main/docs/QUOTA-FAQ.md#english).
   - type: dropdown
     id: version
     attributes:

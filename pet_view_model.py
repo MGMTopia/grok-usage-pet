@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from usage_model import LEGACY_QUOTA_UNRECOGNIZED, SHARED_QUOTA_UNVERIFIED
+from usage_model import LEGACY_QUOTA_UNRECOGNIZED, SHARED_QUOTA_UNVERIFIED, SOURCE_UNAVAILABLE, as_float
 
 QUOTA_ROWS_BY_PROVIDER = {"grok": ("sg",), "cursor": ("bot", "cm", "om")}
+GROK_USAGE_URL = "https://grok.com/dashboard/usage"
+QUOTA_FAQ_URL = "https://github.com/MGMTopia/grok-usage-pet/blob/main/docs/QUOTA-FAQ.md"
 POOL_META = {
     "sg": {"title": "SuperGrok", "tag": "周", "period": "周额度", "cover": "Chat / Build / Imagine 共用"},
-    "bot": {"title": "Grok Bot", "tag": "周", "period": "周额度", "cover": "Cursor 账号独立池"},
+    "bot": {"title": "Grok Bot", "tag": "周", "period": "周额度", "cover": "旧版 Bot 独立计量，关联权益不叠加"},
     "cm": {"title": "Cursor 模型", "tag": "月", "period": "月额度", "cover": "Composer / Cursor 内置"},
     "om": {"title": "其他模型", "tag": "月", "period": "月额度", "cover": "GPT / Claude 等"},
     "cx": {"title": "Codex", "tag": "5h+周", "period": "5小时 + 周额度", "cover": "5小时同其它条 · 周额度略深"},
@@ -19,13 +21,16 @@ POOL_META = {
 
 def format_reset(iso: str | None, *, language: str = "zh-CN") -> tuple[str, str]:
     english = str(language).lower().startswith("en")
-    if not iso:
-        return ("Reset time unavailable" if english else "到期时间未知"), ""
+    unknown = ("Reset time unavailable" if english else "重置时间未知"), ""
+    if not isinstance(iso, str):
+        return unknown
     try:
         dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
-    except ValueError:
-        return str(iso), ""
-    local = dt.astimezone()
+        if dt.tzinfo is None:
+            return unknown
+        local = dt.astimezone()
+    except (ValueError, OverflowError, OSError):
+        return unknown
     now = datetime.now().astimezone()
     seconds = max(0, int((local - now).total_seconds()))
     days, remainder = divmod(seconds, 86400)
@@ -46,14 +51,19 @@ def cursor_extra(monthly: dict, key: str, *, language: str = "zh-CN") -> list[st
     lines: list[str] = []
     limit = monthly.get("included_limit_cents")
     used = monthly.get("included_used_cents")
-    if key == "other_models" and limit is not None:
-        try:
-            used_value = float(used or 0) / 100
-            limit_value = float(limit) / 100
-            lines.append((f"Included ${used_value:.2f} / ${limit_value:.2f}") if english else f"套餐内 ${used_value:.2f} / ${limit_value:.2f}")
-        except (TypeError, ValueError):
-            pass
-    lines.append(("On-demand enabled" if monthly.get("on_demand_allowed") else "On-demand disabled") if english else ("按量付费 开" if monthly.get("on_demand_allowed") else "按量付费 关"))
+    if key == "other_models":
+        used_value, limit_value = as_float(used), as_float(limit)
+        if (
+            used_value is not None and 0 <= used_value < float("inf")
+            and limit_value is not None and 0 < limit_value < float("inf")
+        ):
+            amount = f"${used_value / 100:.2f} / ${limit_value / 100:.2f}"
+            lines.append(f"Cursor plan billing: {amount}" if english else f"Cursor 套餐账单：{amount}")
+    on_demand = monthly.get("on_demand_allowed")
+    if on_demand is True:
+        lines.append("On-demand enabled" if english else "按量付费 开")
+    elif on_demand is False:
+        lines.append("On-demand disabled" if english else "按量付费 关")
     return [line for line in lines if line]
 
 
@@ -83,8 +93,10 @@ def format_pool_pct(pool: dict) -> str:
     if layers:
         if all(layer.get("remaining") is None for layer in layers):
             return "…"
-        return "  ".join(format_remaining_pct(layer.get("remaining")) for layer in layers)
-    return format_remaining_pct(pool.get("remaining"))
+        value = "  ".join(format_remaining_pct(layer.get("remaining")) for layer in layers)
+    else:
+        value = format_remaining_pct(pool.get("remaining"))
+    return f"~{value}" if pool.get("cached") and value != "…" else value
 
 
 def pool_remainings(pool: dict) -> list[float]:
@@ -155,6 +167,10 @@ def pool_tip_lines(pool: dict, *, fetching: bool = False, language: str = "zh-CN
         lines.append(str(pool["period"]))
     layers = pool.get("layers") or []
     empty = ("Fetching…" if fetching else "Unavailable; retrying") if english else ("正在获取…" if fetching else "暂时没拿到，正在重试")
+    if not fetching and pool.get("source_status") == SOURCE_UNAVAILABLE:
+        empty = "No readable sign-in or eligible plan" if english else "未找到可读取的登录或适用套餐"
+    if pool.get("cached"):
+        lines.append("Last successful reading (~)" if english else "上次成功读数（~）")
     if pool.get("value_text") is not None:
         lines.append(str(pool.get("value_text") or ""))
         for extra in pool.get("extra") or []:
@@ -207,11 +223,11 @@ def visible_quota_rows(keys, enabled: dict, snap: dict | None) -> tuple[str, ...
     return tuple(shown)
 
 
-def build_pools(snap: dict | None, *, language: str = "zh-CN") -> dict:
+def build_pools(snap: dict | None, *, language: str = "zh-CN", cached: bool = False) -> dict:
     english = str(language).lower().startswith("en")
     meta = POOL_META if not english else {
         "sg": {"title": "SuperGrok", "tag": "Weekly", "period": "Weekly allowance", "cover": "Shared by Chat / Build / Imagine"},
-        "bot": {"title": "Grok Bot", "tag": "Weekly", "period": "Weekly allowance", "cover": "Separate pool for the Cursor account"},
+        "bot": {"title": "Grok Bot", "tag": "Weekly", "period": "Weekly allowance", "cover": "Legacy Bot meter; linked allowances do not stack"},
         "cm": {"title": "Cursor models", "tag": "Monthly", "period": "Monthly allowance", "cover": "Composer / built-in Cursor models"},
         "om": {"title": "Other models", "tag": "Monthly", "period": "Monthly allowance", "cover": "GPT / Claude and others"},
         "cx": {"title": "Codex", "tag": "5h + weekly", "period": "5-hour + weekly allowance", "cover": "5-hour window plus weekly allowance"},
@@ -292,13 +308,18 @@ def build_pools(snap: dict | None, *, language: str = "zh-CN") -> dict:
         },
     }
     sources = data.get("sources") or {}
+    for source, keys in {**QUOTA_ROWS_BY_PROVIDER, "codex": ("cx",), "claude": ("cl",)}.items():
+        state = sources.get(source) or {}
+        for key in keys:
+            pools[key]["source_status"] = state.get("status")
+            pools[key]["cached"] = bool((cached or state.get("retained")) and pool_remainings(pools[key]))
     for source, keys in QUOTA_ROWS_BY_PROVIDER.items():
         schema = (sources.get(source) or {}).get("quota_schema")
         if schema == SHARED_QUOTA_UNVERIFIED:
             title = "X Subscription"
             hint = (
-                "Shared weekly usage: see grok.com/dashboard"
-                if english else "共享周额度请查看 grok.com/dashboard"
+                "The shared weekly quota is not read here. Open Grok usage in Settings."
+                if english else "共享周额度请在设置中打开 Grok 官方用量页查看。"
             )
         elif schema == LEGACY_QUOTA_UNRECOGNIZED:
             title = None
@@ -312,7 +333,7 @@ def build_pools(snap: dict | None, *, language: str = "zh-CN") -> dict:
             pool = pools[key]
             pool.update(
                 title=title or pool["title"], tag="", period="",
-                remaining=None, reset=None, extra=[hint],
+                remaining=None, reset=None, extra=[hint], cached=False,
                 value_text="Unavailable" if english else "暂不可用",
             )
     for key in ("cx", "cl"):
