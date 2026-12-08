@@ -9,7 +9,7 @@ AI Quota Pet
 │   ├── 布偶猫初九 theme
 │   └── Megumi Kato fan theme
 └── Information modules
-    ├── Quota (SuperGrok, Grok Bot, Cursor, Codex, Claude)
+    ├── Quota (Codex, Claude; legacy SuperGrok, Grok Bot, Cursor opt-in)
     └── Clock (local time and stopwatch)
 ```
 

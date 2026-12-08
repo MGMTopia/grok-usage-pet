@@ -45,9 +45,11 @@ body:
     attributes:
       label: Affected area
       options:
-        - SuperGrok
-        - Cursor / Grok Bot
+        - SuperGrok (legacy plan)
+        - Cursor / Grok Bot (legacy plan)
+        - The X Subscription (automatic quota lookup is not supported)
         - Codex
+        - Claude Code
         - Pet UI / animation
         - Startup / watcher
         - Update / GitHub

@@ -6,13 +6,13 @@
   <img src="docs/preview.gif" alt="CRT Crab opens a sample quota panel showing Codex and Claude Code five-hour and weekly limits" />
 </p>
 
-Windows 上的非官方额度桌宠，可查看 Codex、Claude Code 订阅的 5 小时和周额度，并读取兼容的旧版 SuperGrok、Grok Bot 和 Cursor 套餐。程序代码采用 MIT；角色素材见 [ASSETS_NOTICE.md](ASSETS_NOTICE.md)。
+Windows 上的非官方额度桌宠，默认显示 Codex 和 Claude Code 订阅的 5 小时及周额度。程序代码采用 MIT；角色素材见 [ASSETS_NOTICE.md](ASSETS_NOTICE.md)。
 
 新装默认形象是 **旧壳寄居蟹**。靠近它展开额度，停在额度条上看重置时间。也可以单独启用时钟、秒表和倒计时。已有皮肤选择会保留。上方演示使用示例数据。
 
 设置可让桌宠随 Grok Build、Cursor、ChatGPT 或 Claude 启动。ChatGPT 和 Claude 的开关默认关闭，仅按进程名识别。Claude Code 与 Claude 桌面版同名，也可能触发启动。
 
-**旧套餐与 The X Subscription**：旧 Cursor 按月显示套餐包含的模型池，旧 SuperGrok 和旧 Grok Bot 按各自的周额度显示。新版 Grok Build 的名称或 CLI 版本不代表账号已换套餐。The X Subscription 的共享周额度请到 [Grok Usage](https://grok.com/dashboard) 查看，桌宠暂未验证其读数。
+**The X Subscription 暂不支持自动查询。** 已迁移或新开通统一套餐的用户请到 [Grok 用量页](https://grok.com/dashboard/usage) 查看共享周额度。旧 SuperGrok、Grok Bot 和 Cursor 的额度开关默认关闭；确认还在用兼容的旧套餐后，可在「设置 → 额度」手动启用。新版 Grok Build 的应用名称或 CLI 版本不代表账号已换套餐。
 
 更完整的中文说明：[使用说明.txt](使用说明.txt) · [README.zh-CN.md](README.zh-CN.md)
 
@@ -24,11 +24,11 @@ Windows 上的非官方额度桌宠，可查看 Codex、Claude Code 订阅的 5 
 
 1. 解压**整个文件夹**，不要只拷贝 exe。
 2. 本机先登录一次（登哪个就显示哪条）：
-   - SuperGrok：`grok login`
-   - Grok Bot / Cursor：在 Cursor 里登录
    - Codex：ChatGPT 套餐的 `codex login`（不要用纯 API Key）
    - Claude：Claude Code 订阅登录（`claude /login`）。纯 API Key、Bedrock、Vertex、Foundry 没有剩余百分比
 3. 双击 `GrokUsagePet.exe`。
+
+已发布的 v0.3.22 ZIP 仍可能显示旧额度条。使用 The X Subscription 的用户请在「设置 → 额度」关闭这些旧来源。新版首次升级会重置这四个开关，旧套餐用户可重新启用。
 
 Windows 10/11。数据在 `%LOCALAPPDATA%\GrokUsagePet`。设置 → 卸载，或 `--uninstall`，只清本机集成，不动 Grok / Cursor / Codex / Claude 登录。
 
@@ -47,21 +47,21 @@ Windows 10/11。数据在 `%LOCALAPPDATA%\GrokUsagePet`。设置 → 卸载，�
 
 ## Install
 
-An unofficial Windows desktop pet for Codex and Claude Code five-hour and weekly subscription limits, with support for compatible legacy SuperGrok, Grok Bot, and Cursor plans.
+An unofficial Windows desktop pet that shows Codex and Claude Code five-hour and weekly subscription limits by default.
 
 Download **`GrokUsagePet-v0.3.22-Windows-x64.zip`** from the
 [latest GitHub Release](https://github.com/MGMTopia/grok-usage-pet/releases/latest).
 Python is not required.
 
 1. Unzip the **whole folder**. Do not copy only the exe.
-2. Sign in to at least one source (`grok login`, Cursor, ChatGPT-plan `codex login`, or Claude Code `/login`).
+2. To see quota, sign in to Codex with a ChatGPT plan (`codex login`) or to Claude Code with a subscription (`/login`).
 3. Double-click `GrokUsagePet.exe`.
 
 **CRT Crab** is the default for fresh installs and stars in the demo above, which uses sample data. Saved skin choices carry forward. Other themes are available in Settings → Appearance.
 
 Hover over the pet to open the quota panel, then hover over a row to see its reset time. The clock, stopwatch, and countdown can be used independently of quota. Settings can start the pet with Grok Build, Cursor, ChatGPT, or Claude. The ChatGPT and Claude switches are off until enabled and detect only process names. Claude Code can trigger the Claude switch because it shares the process name.
 
-Legacy Cursor plans show the monthly model pools included in the plan; legacy Grok and Grok Bot show their respective weekly meters. App branding and CLI versions do not identify the billing plan. For The X Subscription, use the [Grok dashboard](https://grok.com/dashboard) for the shared weekly quota until the desktop pet can verify the new meter.
+**The X Subscription quota is not supported.** Use the [Grok usage dashboard](https://grok.com/dashboard/usage) for its shared weekly allowance. In Settings → Quota, users with compatible legacy SuperGrok, Grok Bot, or Cursor plans can turn on the corresponding rows. These switches are off by default and reset once when upgrading from an older settings format. The already-published v0.3.22 ZIP can still show the old rows; turn them off in Settings if you have The X Subscription.
 
 Windows 10/11.
 

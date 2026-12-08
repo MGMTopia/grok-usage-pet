@@ -6,7 +6,7 @@
   <img src="docs/preview.gif" alt="旧壳寄居蟹展开示例额度面板，展示 Codex 和 Claude Code 的 5 小时及周额度" />
 </p>
 
-Windows 上的非官方透明桌宠，用来看 Codex 和 Claude Code 订阅的 5 小时和周额度，同时读取兼容的旧版 SuperGrok、Grok Bot 和 Cursor 套餐。The X Subscription 的共享周额度请到 [Grok Usage](https://grok.com/dashboard) 查看，桌宠暂未验证其读数。
+Windows 上的非官方透明桌宠，默认显示 Codex 和 Claude Code 订阅的 5 小时及周额度。**The X Subscription 的共享周额度暂不支持自动查询**，请到 [Grok 用量页](https://grok.com/dashboard/usage) 查看。兼容的旧 SuperGrok、Grok Bot 和 Cursor 额度默认关闭，仅旧套餐用户需要到「设置 → 额度」手动启用。
 
 新装默认形象是原创的 **旧壳寄居蟹**。上方演示用示例数据展示它如何展开额度面板。其他皮肤可在设置 → 形象中切换，已有皮肤选择会保留。程序代码采用 MIT，素材说明见 [ASSETS_NOTICE.md](ASSETS_NOTICE.md)。
 
@@ -18,11 +18,11 @@ Windows 上的非官方透明桌宠，用来看 Codex 和 Claude Code 订阅的 
 
 1. 解压**整个文件夹**，不要只拷贝 exe。
 2. 本机先登录一次（登哪个就显示哪条，不必一直开着对应软件）：
-   - SuperGrok：安装 Grok CLI 后运行 `grok login`
-   - Grok Bot 和 Cursor 额度：打开 Cursor 并登录
    - Codex：本机 ChatGPT 登录过 Codex（`codex login`），不要用纯 API Key 模式
    - Claude：Claude Code 订阅登录（`claude /login`）。纯 API Key、Bedrock、Vertex、Foundry 没有剩余百分比
 3. 双击 `GrokUsagePet.exe`。
+
+已发布的 v0.3.22 ZIP 仍可能显示旧额度条。使用 The X Subscription 的用户请在「设置 → 额度」关闭这些旧来源。新版首次升级会重置这四个开关，旧套餐用户可重新启用。
 
 Windows 10/11。数据在 `%LOCALAPPDATA%\GrokUsagePet`。设置 → 卸载，或 `--uninstall`，只清本机集成和额度数据，不动 Grok / Cursor / Codex / Claude 登录。
 

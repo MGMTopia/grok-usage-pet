@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Turn off legacy SuperGrok, Grok Bot, and Cursor meters and background reads
+  by default. Reset those switches once on upgrade so old implicit defaults
+  do not carry forward; compatible legacy users can opt back in from Settings.
+
 - Guard legacy Grok/Cursor quota against incompatible billing responses.
   Explicit The X Subscription labels show a dashboard hint instead of old
   quota numbers. Missing Grok usage percentages no longer display as 100%.

@@ -38,6 +38,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from pet_settings import legacy_quota_fetch_options, normalize_state
 from snapshot_store import write_snapshot_files
 from usage_model import (
     LEGACY_QUOTA_UNRECOGNIZED,
@@ -1816,10 +1817,10 @@ def get_json(url: str, token: str) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def snapshot() -> dict:
+def snapshot(*, include_grok: bool = True, include_cursor: bool = True) -> dict:
     now = datetime.now(timezone.utc)
     errors: dict[str, str] = {}
-    grok_status = SOURCE_UNAVAILABLE if not grok_auth_file().exists() else SOURCE_ERROR
+    grok_status = SOURCE_UNAVAILABLE
     cursor_status = SOURCE_UNAVAILABLE
     codex_status = SOURCE_UNAVAILABLE
     claude_status = SOURCE_UNAVAILABLE
@@ -1827,25 +1828,28 @@ def snapshot() -> dict:
     cfg: dict = {}
     tier = None
     grok_quota_schema = None
-    try:
-        token, entry = load_token()
+    if include_grok:
+        if grok_auth_file().exists():
+            grok_status = SOURCE_ERROR
         try:
-            billing = get_json(BILLING_URL, token)
-        except urllib.error.HTTPError as exc:
-            if exc.code not in (401, 403):
-                raise
-            token, entry = load_token(force_refresh=True)
-            billing = get_json(BILLING_URL, token)
-        payload = billing.get("config")
-        cfg = payload if isinstance(payload, dict) else {}
-        grok_status = SOURCE_OK
-        try:
-            settings = get_json(SETTINGS_URL, token)
-            tier = settings.get("subscription_tier_display")
+            token, entry = load_token()
+            try:
+                billing = get_json(BILLING_URL, token)
+            except urllib.error.HTTPError as exc:
+                if exc.code not in (401, 403):
+                    raise
+                token, entry = load_token(force_refresh=True)
+                billing = get_json(BILLING_URL, token)
+            payload = billing.get("config")
+            cfg = payload if isinstance(payload, dict) else {}
+            grok_status = SOURCE_OK
+            try:
+                settings = get_json(SETTINGS_URL, token)
+                tier = settings.get("subscription_tier_display")
+            except Exception as exc:
+                errors["grok_settings"] = redact_sensitive_text(exc)
         except Exception as exc:
-            errors["grok_settings"] = redact_sensitive_text(exc)
-    except Exception as exc:
-        errors["grok"] = redact_sensitive_text(exc)
+            errors["grok"] = redact_sensitive_text(exc)
 
     if _explicit_x_subscription(tier):
         grok_status = SOURCE_UNAVAILABLE
@@ -1872,24 +1876,25 @@ def snapshot() -> dict:
     reset_iso = (period.get("end") or cfg.get("billingPeriodEnd")) if used_pct is not None else None
 
     cursor = None
-    try:
-        cursor = fetch_cursor()
-        if cursor is None:
-            errors["cursor"] = "未找到 Cursor 登录，请先打开 Cursor 并登录"
-            cursor_status = SOURCE_UNAVAILABLE
-        else:
-            cursor_status = str(cursor.get("source_status") or SOURCE_ERROR)
-            cursor_errors = cursor.get("errors") or {}
-            if isinstance(cursor_errors, dict):
-                for key, value in cursor_errors.items():
-                    name = key if str(key).startswith("cursor_") else f"cursor_{key}"
-                    errors[name] = str(value)
-            if cursor_status == SOURCE_ERROR and not cursor_errors:
-                errors["cursor"] = "Cursor 接口未返回有效额度数据"
-    except Exception as exc:
-        cursor = {"error": redact_sensitive_text(exc)}
-        errors["cursor"] = redact_sensitive_text(exc)
-        cursor_status = SOURCE_ERROR
+    if include_cursor:
+        try:
+            cursor = fetch_cursor()
+            if cursor is None:
+                errors["cursor"] = "未找到 Cursor 登录，请先打开 Cursor 并登录"
+                cursor_status = SOURCE_UNAVAILABLE
+            else:
+                cursor_status = str(cursor.get("source_status") or SOURCE_ERROR)
+                cursor_errors = cursor.get("errors") or {}
+                if isinstance(cursor_errors, dict):
+                    for key, value in cursor_errors.items():
+                        name = key if str(key).startswith("cursor_") else f"cursor_{key}"
+                        errors[name] = str(value)
+                if cursor_status == SOURCE_ERROR and not cursor_errors:
+                    errors["cursor"] = "Cursor 接口未返回有效额度数据"
+        except Exception as exc:
+            cursor = {"error": redact_sensitive_text(exc)}
+            errors["cursor"] = redact_sensitive_text(exc)
+            cursor_status = SOURCE_ERROR
 
     codex = None
     try:
@@ -2113,7 +2118,12 @@ def write_snapshot(snap: dict) -> bool:
 
 
 def fetch_once(quiet: bool = False) -> dict:
-    snap = snapshot()
+    try:
+        state = json.loads((data_dir() / "pet_state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = None
+    enabled = normalize_state(state)["enabled"]
+    snap = snapshot(**legacy_quota_fetch_options(enabled))
     written = write_snapshot(snap)
     if not quiet:
         if written:

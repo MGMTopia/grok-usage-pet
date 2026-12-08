@@ -38,6 +38,7 @@ from app_version import APP_DISPLAY_NAME, APP_VERSION, INSTALL_MARKER_NAME, INST
 from snapshot_store import write_text_atomic
 from pet_settings import (
     DEFAULT_QUOTA_ENABLED,
+    LEGACY_QUOTA_SOURCE_IDS,
     SESSION_LAYOUT_KEYS,
     clamp_info_panel,
     normalize_enabled,
@@ -3299,11 +3300,13 @@ class UsagePet:
         inner = card()
         self._enabled_vars = {}
         settings_pools = build_pools(None, language=lang)
+        hint(_t("quota.legacy_hint", "旧版 Grok、Grok Bot 和 Cursor 额度默认关闭，仅旧套餐用户需要手动开启。The X Subscription 的共享周额度暂不支持自动查询，请到 grok.com/dashboard/usage 查看。"))
         for key in BUBBLE_ROWS:
-            var = tk.BooleanVar(value=self.enabled.get(key, True))
+            var = tk.BooleanVar(value=self.enabled.get(key, DEFAULT_ENABLED[key]))
             self._enabled_vars[key] = var
             meta = settings_pools[key]
-            add_switch(inner, f"{meta['title']}  {meta['tag']}", var, lambda k=key: self._on_toggle(k))
+            legacy = _t("quota.legacy_suffix", "（旧套餐）") if key in LEGACY_QUOTA_SOURCE_IDS else ""
+            add_switch(inner, f"{meta['title']}{legacy}  {meta['tag']}", var, lambda k=key: self._on_toggle(k))
         quota_mod = self._modules.get("quota")
         perm = quota_mod.spec.permission_hint() if quota_mod is not None else ""
         permission = f" {perm}。" if lang == "zh-CN" and perm else " " + _t("quota.permission", "")
@@ -3532,6 +3535,8 @@ class UsagePet:
         self._rebuild_menu()
         self._apply_layout()
         self.draw()
+        if self.enabled[key]:
+            self.refresh_now()
 
     def _on_toggle_clock(self, key: str) -> None:
         var = getattr(self, "_clock_vars", {}).get(key)

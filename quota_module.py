@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import fetch_usage as fu
 from info_modules import ModulePermission, ModuleRefreshResult, ModuleSpec
-from pet_settings import QUOTA_MODULE_ID, QUOTA_SOURCE_IDS, quota_module_enabled
+from pet_settings import QUOTA_MODULE_ID, QUOTA_SOURCE_IDS, legacy_quota_fetch_options, quota_module_enabled
 from pet_view_model import build_pools, pool_remainings
 
 QUOTA_SPEC = ModuleSpec(
@@ -50,9 +50,9 @@ class QuotaModule:
             vals.extend(pool_remainings(pools[key]))
         return vals
 
-    def refresh(self) -> ModuleRefreshResult:
+    def refresh(self, enabled: dict[str, bool] | None = None) -> ModuleRefreshResult:
         try:
-            snap = fu.snapshot()
+            snap = fu.snapshot(**legacy_quota_fetch_options(enabled))
             fu.write_snapshot(snap)
             err = None
             if snap.get("errors"):

@@ -35,6 +35,8 @@ _EN = {
     "clock.hint": "Local-only and account-free. Expand the pet and use the Clock / Usage tabs. The themed timer supports countdown and stopwatch modes. When time is up, it shows an alert, jumps, and plays a short sound.",
     "clock.permission": "Uses only the local system clock; no network or account access.",
     "quota.hint": "Optional information module. Disable every source to hide this panel while continuing to use the desktop pet.",
+    "quota.legacy_hint": "Legacy Grok, Grok Bot, and Cursor quotas are off by default. Enable them only for an older plan. The pet cannot fetch The X Subscription quota automatically. Check it at grok.com/dashboard/usage.",
+    "quota.legacy_suffix": " (legacy plan)",
     "quota.permission": "Reads existing Grok, Cursor, Codex, and Claude sessions locally and contacts only their usage endpoints. Chats and project files are never uploaded.",
     "startup.grok": "Start with Grok Build",
     "startup.cursor": "Start with Cursor",

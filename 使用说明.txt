@@ -3,7 +3,10 @@ AI Quota Pet / AI 额度桌宠
 
 版本：0.3.22（GitHub 标签 v0.3.22）
 
-查看 Codex 和 Claude Code 订阅的 5 小时及周额度，以及兼容的旧版 SuperGrok、Grok Bot 和 Cursor 额度的透明桌宠。
+桌宠默认显示 Codex 和 Claude Code 订阅的 5 小时及周额度。
+The X Subscription 的共享周额度暂不支持自动查询，请到 https://grok.com/dashboard/usage 查看。
+旧 SuperGrok、Grok Bot 和 Cursor 额度默认关闭；仍使用兼容旧套餐时，到「设置 → 额度」手动启用。
+从旧设置升级时，这四个开关会重置一次。之后手动选择会保存。
 不是 xAI / Cursor / OpenAI / Anthropic 官方软件。账单接口以后可能会变。
 
 新装默认是原创的「旧壳寄居蟹」。经典 Pip 和布偶猫初九仍可在设置 → 形象中切换，已有选择会保留。
@@ -13,8 +16,6 @@ AI Quota Pet / AI 额度桌宠
 --------
 1. 解压整个「GrokUsagePet-v0.3.22-Windows-x64」文件夹，不要只拷贝 exe。
 2. 本机先登录一次（登哪个就显示哪条；不必一直开着软件）：
-   - SuperGrok：安装 Grok CLI 后运行  grok login
-   - Grok Bot 和 Cursor 额度：打开 Cursor 并登录
    - Codex：本机 ChatGPT 登录过 Codex（codex login），不要用纯 API Key 模式
    - Claude：Claude Code 订阅登录（claude /login）。纯 API Key 没有剩余百分比
 3. Windows：双击 GrokUsagePet.exe
@@ -37,7 +38,7 @@ AI Quota Pet / AI 额度桌宠
 本程序只读取账单，不消耗对话 token，也不会把登录文件打进压缩包或上传。
 如果只有其中一边登录，另一边空白属于正常情况。
 如果本次所有来源都抓取失败，程序会保留上一次成功额度，不会用空数据覆盖。
-若服务明确返回统一套餐名称或账单格式已不兼容，会隐藏受影响的旧读数。The X Subscription 的共享周额度请到 https://grok.com/dashboard 查看。
+若服务明确返回统一套餐名称或账单格式已不兼容，会隐藏受影响的旧读数。
 
 用法
 ----
