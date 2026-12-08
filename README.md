@@ -1,14 +1,16 @@
-# AI Quota Pet
+# AI Quota Pet · AI 额度桌宠
 
 **See your Claude Code and Codex subscription quota at a glance on Windows.**
 
-[**Download for Windows**](https://github.com/MGMTopia/grok-usage-pet/releases/latest) · [Supported plans](#supported-plans) · [简体中文](README.zh-CN.md)
+[**Download for Windows**](https://github.com/MGMTopia/grok-usage-pet/releases/latest) · [Supported plans](#supported-plans) · [**简体中文版与中文界面截图**](README.zh-CN.md)
+
+鼠标靠近旧壳寄居蟹，即可在 Windows 桌面查看 Claude Code 和 Codex 的剩余额度及重置时间。
 
 <p align="center">
-  <img src="docs/preview.gif" alt="CRT Crab opens a sample quota panel with Codex and Claude Code five-hour and weekly meters" />
+  <img src="docs/preview-en.png" width="350" alt="English screenshot of CRT Crab and the Windows usage panel with sample Codex and Claude Code quotas" />
 </p>
 
-Hover over **CRT Crab** to see how much of your five-hour and weekly subscription allowance is left. Hover over a quota row to see when it resets. Double-click the crab to pin the panel for the current session. The demo uses sample data.
+Hover over **CRT Crab** to see how much of your five-hour and weekly subscription allowance is left. Hover over a quota row to see when it resets. Double-click the crab to pin the panel for the current session. The screenshot shows the Windows app with sample data.
 
 <a name="安装"></a>
 
