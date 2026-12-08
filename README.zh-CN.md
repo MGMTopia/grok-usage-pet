@@ -5,10 +5,10 @@
 [**下载 Windows 版**](https://github.com/MGMTopia/grok-usage-pet/releases/latest) · [支持的套餐](#支持的套餐) · [English](README.md)
 
 <p align="center">
-  <img src="docs/preview.gif" alt="旧壳寄居蟹展开示例额度面板，显示 Codex 和 Claude Code 的 5 小时及周额度" />
+  <img src="docs/preview-zh-CN.png" width="350" alt="Windows 桌宠简体中文实拍，旧壳寄居蟹展开额度面板，显示 Codex 和 Claude Code 的示例读数" />
 </p>
 
-鼠标靠近**旧壳寄居蟹**，就能看到 5 小时和周额度还剩多少。停在一行上看重置时间，双击寄居蟹可以在本次运行中固定面板。上图使用示例数据。
+鼠标靠近**旧壳寄居蟹**，就能看到 5 小时和周额度还剩多少。停在一行上看重置时间，双击寄居蟹可以在本次运行中固定面板。上图截自 Windows 本地应用，额度为示例数据。
 
 ## 安装
 

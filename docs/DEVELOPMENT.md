@@ -15,6 +15,20 @@ pythonw pet.py
 
 Source runs store data under `%LOCALAPPDATA%\GrokUsagePet`.
 
+## Refresh the README screenshots
+
+On Windows, open each localized preview using the same Python environment as the app.
+
+```powershell
+python docs/capture_preview.py en
+python docs/capture_preview.py zh-CN
+```
+
+The capture script renders the real quota panel with the CRT Crab skin and sample
+data in a temporary profile. Capture only the preview window and crop out its
+title bar and border. Save the results as `docs/preview-en.png` and
+`docs/preview-zh-CN.png`.
+
 ## Test
 
 ```powershell
