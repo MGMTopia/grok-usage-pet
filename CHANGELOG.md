@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Guard legacy Grok/Cursor quota against incompatible billing responses.
+  Explicit The X Subscription labels show a dashboard hint instead of old
+  quota numbers. Missing Grok usage percentages no longer display as 100%.
+
 ## 0.3.22 — 2026-12-05
 
 Start with the ChatGPT and Claude desktop apps by process name only. Git tag: `v0.3.22`.

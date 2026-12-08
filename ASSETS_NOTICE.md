@@ -10,7 +10,7 @@ The original `skins/crt-crab/` theme is project artwork assembled from
 AI-generated key poses and hand-designed pixel motion and screen graphics.
 It may be redistributed with AI Quota Pet under the same MIT terms as the
 source code. It does not include third-party provider logos. The editable pose
-sheet and atlas generator are documented in [the art source guide](docs/art/crt-crab/README.md).
+sheet and atlas generator are documented in [the art source guide](https://github.com/MGMTopia/grok-usage-pet/blob/main/docs/art/crt-crab/README.md).
 
 ## Original theme
 

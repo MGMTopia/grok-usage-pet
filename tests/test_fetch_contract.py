@@ -18,6 +18,7 @@ _HOME_PATCH.start()
 
 import fetch_usage as fu  # noqa: E402
 import pet  # noqa: E402
+from quota_module import QuotaModule  # noqa: E402
 
 # This machine may have a fresh Claude Desktop usage history. Keep contract
 # tests on the mocked provider instead of that local file.
@@ -71,6 +72,92 @@ class DataDirectoryMigrationTests(unittest.TestCase):
 
 
 class SnapshotContractTests(unittest.TestCase):
+    def test_legacy_grok_distinguishes_missing_usage_from_an_explicit_zero(self) -> None:
+        for config, remaining in (
+            (None, None),
+            ({"currentPeriod": {"end": "2030-01-01T00:00:00Z"}}, None),
+            ({"creditUsagePercent": "NaN"}, None),
+            ({"creditUsagePercent": False}, None),
+            ({"creditUsagePercent": 0}, 100.0),
+        ):
+            with (
+                self.subTest(config=config),
+                mock.patch.object(fu, "load_token", return_value=("token", {})),
+                mock.patch.object(fu, "get_json", side_effect=[
+                    {"config": config}, {"subscription_tier_display": "SuperGrok"}
+                ]),
+                mock.patch.object(fu, "fetch_cursor", return_value=None),
+                mock.patch.object(fu, "fetch_codex", return_value=None),
+                mock.patch.object(fu, "fetch_claude", return_value=None),
+            ):
+                snap = fu.snapshot()
+                self.assertEqual(snap["remaining_percent"], remaining)
+                self.assertTrue(fu.snapshot_updates_display(snap))
+                self.assertEqual(fu.snapshot_is_usable(snap), remaining is not None)
+                if remaining is None:
+                    self.assertIsNone(snap["period"]["end"])
+                    self.assertEqual(pet.build_pools(snap)["sg"]["value_text"], "暂不可用")
+
+    def test_unified_cursor_does_not_hide_a_separate_legacy_grok_account(self) -> None:
+        def cursor_rpc(_token, name):
+            return {
+                "GetPlanInfo": {"planInfo": {"planName": "The X Subscription — Premium"}},
+                "GetSandUsageStatus": {"usagePercent": 20},
+                "GetCurrentPeriodUsage": {"planUsage": {"autoPercentUsed": 10, "apiPercentUsed": 5}},
+                "GetHardLimit": {},
+            }[name]
+
+        with (
+            mock.patch.object(fu, "load_cursor_token", return_value={"token": "fixture"}),
+            mock.patch.object(fu, "cursor_rpc", side_effect=cursor_rpc),
+            mock.patch.object(fu, "load_token", return_value=("fixture", {})),
+            mock.patch.object(fu, "get_json", side_effect=[
+                billing_result(), {"subscription_tier_display": "SuperGrok"}
+            ]),
+            mock.patch.object(fu, "fetch_codex", return_value=None),
+            mock.patch.object(fu, "fetch_claude", return_value=None),
+        ):
+            snap = fu.snapshot()
+        app = pet.UsagePet.__new__(pet.UsagePet)
+        app.snap = snap
+        app.enabled = {"bot": False}
+        self.assertEqual(app.visible_rows(), ("sg", "cm", "cx", "cl"))
+        pools = pet.build_pools(snap, language="en")
+        self.assertEqual(pools["sg"]["remaining"], 80.0)
+        self.assertEqual(pools["cm"]["title"], "X Subscription")
+        self.assertIsNone(pools["cm"]["remaining"])
+        self.assertIsNone(pools["bot"]["remaining"])
+
+    def test_unified_grok_clears_a_stale_meter_even_without_other_quota(self) -> None:
+        with (
+            mock.patch.object(fu, "load_token", return_value=("fixture", {})),
+            mock.patch.object(fu, "get_json", side_effect=[
+                billing_result(), {"subscription_tier_display": "The X Subscription"}
+            ]),
+            mock.patch.object(fu, "fetch_cursor", return_value=None),
+            mock.patch.object(fu, "fetch_codex", return_value=None),
+            mock.patch.object(fu, "fetch_claude", return_value=None),
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.object(fu, "data_dir", return_value=Path(directory)),
+        ):
+            root = Path(directory)
+            (root / "usage.json").write_text('{"remaining_percent": 88}', encoding="utf-8")
+            result = QuotaModule().refresh()
+            self.assertFalse(result.ok)
+            self.assertIsNotNone(result.snapshot)
+            disk = json.loads((root / "usage.json").read_text(encoding="utf-8"))
+            self.assertIsNone(disk["remaining_percent"])
+            self.assertEqual(pet.build_pools(result.snapshot)["sg"]["title"], "X Subscription")
+            app = pet.UsagePet.__new__(pet.UsagePet)
+            app.snap = {"remaining_percent": 88}
+            app.language = "zh-CN"
+            app.enabled = {}
+            app._apply_layout = mock.Mock()
+            app.draw = mock.Mock()
+            app._play_module_reaction = mock.Mock()
+            app._apply_fetch_result(result.snapshot, result.error)
+            self.assertIsNone(pet.build_pools(app.snap)["sg"]["remaining"])
+
     def test_grok_only_is_partial_and_usable(self) -> None:
         def get_json(url: str, _token: str) -> dict:
             if url == fu.BILLING_URL:

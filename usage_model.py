@@ -11,6 +11,8 @@ STATUS_FAILED = "failed"
 SOURCE_OK = "ok"
 SOURCE_UNAVAILABLE = "unavailable"
 SOURCE_ERROR = "error"
+SHARED_QUOTA_UNVERIFIED = "shared_unverified"
+LEGACY_QUOTA_UNRECOGNIZED = "legacy_unrecognized"
 
 
 def as_float(value) -> float | None:
@@ -91,6 +93,14 @@ def one_line(snap: dict) -> str:
 
 def snapshot_is_usable(snap: dict) -> bool:
     return snap.get("status") in (STATUS_COMPLETE, STATUS_PARTIAL)
+
+
+def snapshot_updates_display(snap: dict) -> bool:
+    """An explicit incompatible response clears old numbers even without fresh quota."""
+    return snapshot_is_usable(snap) or any(
+        source.get("quota_schema") in (SHARED_QUOTA_UNVERIFIED, LEGACY_QUOTA_UNRECOGNIZED)
+        for source in (snap.get("sources") or {}).values()
+    )
 
 
 def exit_code_for_snapshot(snap: dict) -> int:
