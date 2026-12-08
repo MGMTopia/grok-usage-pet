@@ -14,9 +14,9 @@ Windows 上的非官方透明桌宠，默认显示 Codex 和 Claude Code 订阅�
 
 ## 安装
 
-当前版本：**0.3.22**（GitHub 标签 `v0.3.22`）。
+当前版本：**0.3.23**（GitHub 标签 `v0.3.23`）。
 
-从 [最新 Release](https://github.com/MGMTopia/grok-usage-pet/releases/latest) 下载 **`GrokUsagePet-v0.3.22-Windows-x64.zip`**。不必装 Python，也不用自己编译。
+从 [最新 Release](https://github.com/MGMTopia/grok-usage-pet/releases/latest) 下载 **`GrokUsagePet-v0.3.23-Windows-x64.zip`**。不必装 Python，也不用自己编译。
 
 1. 解压**整个文件夹**，不要只拷贝 exe。
 2. 本机先登录一次（登哪个就显示哪条，不必一直开着对应软件）：
@@ -24,7 +24,7 @@ Windows 上的非官方透明桌宠，默认显示 Codex 和 Claude Code 订阅�
    - Claude：Claude Code 订阅登录（`claude /login`）。纯 API Key、Bedrock、Vertex、Foundry 没有剩余百分比
 3. 双击 `GrokUsagePet.exe`。
 
-已发布的 v0.3.22 ZIP 仍可能显示旧额度条。使用 The X Subscription 的用户请在「设置 → 额度板块」关闭这些旧来源。新版首次升级会重置旧套餐开关，旧套餐用户可重新启用。旧 Cursor 用一个开关控制两项月额度，余额各自显示。
+首次从 v0.3.22 或更早版本升级时，旧套餐开关会重置为关闭。仍在用旧套餐可以重新启用。旧 Cursor 用一个开关控制两项月额度，余额各自显示。
 
 Windows 10/11。数据在 `%LOCALAPPDATA%\GrokUsagePet`。设置 → 卸载，或 `--uninstall`，只清本机集成和额度数据，不动 Grok / Cursor / Codex / Claude 登录。
 

@@ -20,9 +20,9 @@ Windows 上的非官方额度桌宠，默认显示 Codex 和 Claude Code 订阅�
 
 ## 安装
 
-当前版本：**0.3.22**（`v0.3.22`）。
+当前版本：**0.3.23**（`v0.3.23`）。
 
-从 [GitHub Release](https://github.com/MGMTopia/grok-usage-pet/releases/latest) 下载 **`GrokUsagePet-v0.3.22-Windows-x64.zip`**。不必装 Python。
+从 [GitHub Release](https://github.com/MGMTopia/grok-usage-pet/releases/latest) 下载 **`GrokUsagePet-v0.3.23-Windows-x64.zip`**。不必装 Python。
 
 1. 解压**整个文件夹**，不要只拷贝 exe。
 2. 本机先登录一次（登哪个就显示哪条）：
@@ -30,7 +30,7 @@ Windows 上的非官方额度桌宠，默认显示 Codex 和 Claude Code 订阅�
    - Claude：Claude Code 订阅登录（`claude /login`）。纯 API Key、Bedrock、Vertex、Foundry 没有剩余百分比
 3. 双击 `GrokUsagePet.exe`。
 
-已发布的 v0.3.22 ZIP 仍可能显示旧额度条。使用 The X Subscription 的用户请在「设置 → 额度板块」关闭这些旧来源。新版首次升级会重置旧套餐开关，旧套餐用户可重新启用。新版旧 Cursor 用一个开关控制两项月额度，余额各自显示。
+首次从 v0.3.22 或更早版本升级时，旧套餐开关会重置为关闭。仍在用旧套餐可以重新启用。旧 Cursor 用一个开关控制两项月额度，余额各自显示。
 
 Windows 10/11。数据在 `%LOCALAPPDATA%\GrokUsagePet`。设置 → 卸载，或 `--uninstall`，只清本机集成，不动 Grok / Cursor / Codex / Claude 登录。
 
@@ -51,7 +51,7 @@ Windows 10/11。数据在 `%LOCALAPPDATA%\GrokUsagePet`。设置 → 卸载，�
 
 An unofficial Windows desktop pet that shows Codex and Claude Code five-hour and weekly subscription limits by default.
 
-Download **`GrokUsagePet-v0.3.22-Windows-x64.zip`** from the
+Download **`GrokUsagePet-v0.3.23-Windows-x64.zip`** from the
 [latest GitHub Release](https://github.com/MGMTopia/grok-usage-pet/releases/latest).
 Python is not required.
 
@@ -63,7 +63,7 @@ Python is not required.
 
 Hover over the pet to open the quota panel, then hover over a row to see its reset time. The clock, stopwatch, and countdown can be used independently of quota. Settings can start the pet with Grok Build, Cursor, ChatGPT, or Claude. The ChatGPT and Claude switches are off until enabled and detect only process names. Claude Code can trigger the Claude switch because it shares the process name.
 
-**The X Subscription quota is not supported.** Use the [Grok usage dashboard](https://grok.com/dashboard/usage) for its shared weekly allowance. In Settings → Quota, users with compatible legacy SuperGrok, Grok Bot, or Cursor plans can turn on the corresponding rows. These switches are off by default and reset once when upgrading from an older settings format. The already-published v0.3.22 ZIP can still show the old rows; turn them off in Settings if you have The X Subscription.
+**The X Subscription quota is not supported.** Use the [Grok usage dashboard](https://grok.com/dashboard/usage) for its shared weekly allowance. In Settings → Usage panel, users with compatible legacy SuperGrok, Grok Bot, or Cursor plans can turn on those rows. The legacy switches are off by default and reset once on upgrade from v0.3.22 or earlier. Cursor's one switch controls two separate monthly meters in a single row.
 
 See the [quota FAQ](docs/QUOTA-FAQ.md#english) for plan differences, blank rows, and cached readings.
 
@@ -125,7 +125,7 @@ The preview renders fixed sample quotas and exits after three seconds without sa
 
 | Zip | What |
 |-----|------|
-| `GrokUsagePet-v0.3.22-Windows-x64.zip` | Current release (`GrokUsagePet.exe`). Rebuild with `pack-windows.ps1`. |
+| `GrokUsagePet-v0.3.23-Windows-x64.zip` | Current release (`GrokUsagePet.exe`). Rebuild with `pack-windows.ps1`. |
 | `GrokUsagePet-kawaii.zip` | Legacy v0.2.0 compatibility archive; not the current release. |
 
 Do not copy `auth.json`, Claude `.credentials.json`, Cursor `state.vscdb`, or `pet_state.json` into a zip.
