@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from usage_model import LEGACY_QUOTA_UNRECOGNIZED, SHARED_QUOTA_UNVERIFIED
+
+QUOTA_ROWS_BY_PROVIDER = {"grok": ("sg",), "cursor": ("bot", "cm", "om")}
 POOL_META = {
     "sg": {"title": "SuperGrok", "tag": "周", "period": "周额度", "cover": "Chat / Build / Imagine 共用"},
     "bot": {"title": "Grok Bot", "tag": "周", "period": "周额度", "cover": "Cursor 账号独立池"},
@@ -184,6 +187,26 @@ def pool_tip_lines(pool: dict, *, fetching: bool = False, language: str = "zh-CN
     return [line for line in lines if line]
 
 
+def visible_quota_rows(keys, enabled: dict, snap: dict | None) -> tuple[str, ...]:
+    sources = (snap or {}).get("sources") or {}
+    shared = {
+        key for provider, rows in QUOTA_ROWS_BY_PROVIDER.items()
+        if (sources.get(provider) or {}).get("quota_schema") == SHARED_QUOTA_UNVERIFIED
+        for key in rows
+    }
+    shown = []
+    shared_shown = False
+    for key in keys:
+        if not enabled.get(key, True):
+            continue
+        if key in shared:
+            if shared_shown:
+                continue
+            shared_shown = True
+        shown.append(key)
+    return tuple(shown)
+
+
 def build_pools(snap: dict | None, *, language: str = "zh-CN") -> dict:
     english = str(language).lower().startswith("en")
     meta = POOL_META if not english else {
@@ -268,6 +291,30 @@ def build_pools(snap: dict | None, *, language: str = "zh-CN") -> dict:
             ),
         },
     }
+    sources = data.get("sources") or {}
+    for source, keys in QUOTA_ROWS_BY_PROVIDER.items():
+        schema = (sources.get(source) or {}).get("quota_schema")
+        if schema == SHARED_QUOTA_UNVERIFIED:
+            title = "X Subscription"
+            hint = (
+                "Shared weekly usage: see grok.com/dashboard"
+                if english else "共享周额度请查看 grok.com/dashboard"
+            )
+        elif schema == LEGACY_QUOTA_UNRECOGNIZED:
+            title = None
+            hint = (
+                "The provider did not return a recognized usage percentage."
+                if english else "服务未返回可识别的用量百分比。"
+            )
+        else:
+            continue
+        for key in keys:
+            pool = pools[key]
+            pool.update(
+                title=title or pool["title"], tag="", period="",
+                remaining=None, reset=None, extra=[hint],
+                value_text="Unavailable" if english else "暂不可用",
+            )
     for key in ("cx", "cl"):
         values = pool_remainings(pools[key])
         pools[key]["remaining"] = min(values) if values else None

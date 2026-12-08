@@ -12,7 +12,7 @@ Reads (leave these where the apps put them):
 Writes snapshots to the OS app-data folder (%%LOCALAPPDATA%%/GrokUsagePet on
 Windows, ~/Library/Application Support/GrokUsagePet on macOS).
 
-Two independent weekly meters:
+Legacy weekly meters (the unified paid plan shares its allowance):
   SuperGrok  — Chat / Build / Imagine / Voice (CLI-proxy billing)
   Grok Bot   — metered on the Cursor account (DashboardService/GetSandUsageStatus)
 """
@@ -23,6 +23,7 @@ import argparse
 import base64
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -39,6 +40,8 @@ from pathlib import Path
 
 from snapshot_store import write_snapshot_files
 from usage_model import (
+    LEGACY_QUOTA_UNRECOGNIZED,
+    SHARED_QUOTA_UNVERIFIED,
     SOURCE_ERROR,
     SOURCE_OK,
     SOURCE_UNAVAILABLE,
@@ -51,6 +54,7 @@ from usage_model import (
     one_line,
     seconds_until,
     snapshot_is_usable,
+    snapshot_updates_display,
 )
 
 APP_NAME = "GrokUsagePet"
@@ -732,6 +736,20 @@ def _empty_cursor_result(message: str, plan: str | None = None) -> dict:
     }
 
 
+def _explicit_x_subscription(plan: object) -> bool:
+    # Tier names such as "Super" and installed app names alone don't identify
+    # the account's billing scheme. Use only an explicit subscription label.
+    return isinstance(plan, str) and re.fullmatch(
+        r"(?:the )?x subscription(?:[\s:–—-]+(?:free|plus|premium|super|ultra|teams))?",
+        " ".join(plan.casefold().split()),
+    ) is not None
+
+
+def _used_percent(value: object) -> float | None:
+    number = None if isinstance(value, bool) else as_float(value)
+    return number if number is not None and math.isfinite(number) and number >= 0 else None
+
+
 def fetch_cursor() -> dict | None:
     try:
         creds = load_cursor_token()
@@ -762,29 +780,37 @@ def fetch_cursor() -> dict | None:
     except Exception as exc:
         errors["cursor_hard_limit"] = redact_sensitive_text(exc)
 
-    used = as_float(bot.get("usagePercent"))
-    reset = bot.get("nextResetTimestampUtc") if bot else None
     plan_info = plan.get("planInfo") or {}
+    plan_name = plan_info.get("planName") or creds.get("plan")
+    if _explicit_x_subscription(plan_name):
+        return {
+            "source_status": SOURCE_UNAVAILABLE,
+            "quota_schema": SHARED_QUOTA_UNVERIFIED,
+            "cursor_plan": bounded_service_text(plan_name, limit=120),
+        }
+
+    used = _used_percent(bot.get("usagePercent"))
+    reset = bot.get("nextResetTimestampUtc") if bot else None
     plan_usage = period.get("planUsage") or {}
     limit_cents = plan_usage.get("limit")
     included_cents = plan_usage.get("includedSpend")
-    models_used = plan_usage.get("autoPercentUsed")
-    other_used = plan_usage.get("apiPercentUsed")
-
-    def remain(used_pct) -> float | None:
-        value = as_float(used_pct)
-        if value is None:
-            return None
-        return max(0.0, 100.0 - value)
+    models_used = _used_percent(plan_usage.get("autoPercentUsed"))
+    other_used = _used_percent(plan_usage.get("apiPercentUsed"))
 
     bot_remaining = max(0.0, 100.0 - used) if used is not None else None
-    cursor_remaining = remain(models_used)
-    other_remaining = remain(other_used)
+    cursor_remaining = max(0.0, 100.0 - models_used) if models_used is not None else None
+    other_remaining = max(0.0, 100.0 - other_used) if other_used is not None else None
     usable = any(value is not None for value in (bot_remaining, cursor_remaining, other_remaining))
+    quota_schema = (
+        LEGACY_QUOTA_UNRECOGNIZED
+        if not usable and "grok_bot" not in errors and "cursor_period" not in errors
+        else None
+    )
 
     return {
         "source_status": SOURCE_OK if usable else SOURCE_ERROR,
-        "cursor_plan": bounded_service_text(plan_info.get("planName") or creds.get("plan"), limit=120),
+        "quota_schema": quota_schema,
+        "cursor_plan": bounded_service_text(plan_name, limit=120),
         "grok_bot": {
             "used_percent": used,
             "remaining_percent": bot_remaining,
@@ -1800,6 +1826,7 @@ def snapshot() -> dict:
     entry: dict = {}
     cfg: dict = {}
     tier = None
+    grok_quota_schema = None
     try:
         token, entry = load_token()
         try:
@@ -1809,27 +1836,40 @@ def snapshot() -> dict:
                 raise
             token, entry = load_token(force_refresh=True)
             billing = get_json(BILLING_URL, token)
-        if not isinstance(billing.get("config"), dict):
-            raise RuntimeError("Grok billing response missing config")
+        payload = billing.get("config")
+        cfg = payload if isinstance(payload, dict) else {}
         grok_status = SOURCE_OK
         try:
             settings = get_json(SETTINGS_URL, token)
             tier = settings.get("subscription_tier_display")
         except Exception as exc:
             errors["grok_settings"] = redact_sensitive_text(exc)
-        cfg = billing.get("config") or {}
     except Exception as exc:
         errors["grok"] = redact_sensitive_text(exc)
 
-    period = cfg.get("currentPeriod") or {}
-    used_pct = float(cfg.get("creditUsagePercent") or 0) if cfg else None
+    if _explicit_x_subscription(tier):
+        grok_status = SOURCE_UNAVAILABLE
+        grok_quota_schema = SHARED_QUOTA_UNVERIFIED
+        cfg = {}
+    used_pct = _used_percent(cfg.get("creditUsagePercent"))
+    if used_pct is None and grok_status == SOURCE_OK:
+        grok_status = SOURCE_ERROR
+        grok_quota_schema = LEGACY_QUOTA_UNRECOGNIZED
+        errors["grok"] = "Grok 账单未返回可识别的用量百分比"
+    period = cfg.get("currentPeriod")
+    period = period if isinstance(period, dict) else {}
     remaining_pct = max(0.0, 100.0 - used_pct) if used_pct is not None else None
     products = {}
-    for item in cfg.get("productUsage") or []:
-        name = item.get("product") or "Unknown"
-        products[name] = float(item.get("usagePercent") or 0)
+    if used_pct is not None and isinstance(cfg.get("productUsage"), list):
+        for item in cfg["productUsage"]:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("product")
+            value = _used_percent(item.get("usagePercent"))
+            if isinstance(name, str) and value is not None:
+                products[name] = value
 
-    reset_iso = period.get("end") or cfg.get("billingPeriodEnd")
+    reset_iso = (period.get("end") or cfg.get("billingPeriodEnd")) if used_pct is not None else None
 
     cursor = None
     try:
@@ -1906,6 +1946,10 @@ def snapshot() -> dict:
         "codex": {"status": codex_status},
         "claude": {"status": claude_status},
     }
+    if grok_quota_schema:
+        sources["grok"]["quota_schema"] = grok_quota_schema
+    if cursor and cursor.get("quota_schema"):
+        sources["cursor"]["quota_schema"] = cursor["quota_schema"]
     if errors.get("grok"):
         sources["grok"]["error"] = errors["grok"]
     if errors.get("cursor"):
@@ -2061,7 +2105,7 @@ def retain_last_good_sources(snap: dict, previous: dict | None = None) -> dict:
 
 
 def write_snapshot(snap: dict) -> bool:
-    if not snapshot_is_usable(snap):
+    if not snapshot_updates_display(snap):
         return False
     out_dir = data_dir()
     write_snapshot_files(out_dir, snap, one_line(snap))

@@ -3,14 +3,16 @@
 **A skin-themed AI quota companion for Windows** · [中文](#安装) · [English](#install)
 
 <p align="center">
-  <img src="docs/preview.gif" alt="CRT Crab opens the AI Quota Pet panel with sample usage for SuperGrok, Grok Bot, Cursor, Codex, and Claude Code" />
+  <img src="docs/preview.gif" alt="CRT Crab opens a sample quota panel showing Codex and Claude Code five-hour and weekly limits" />
 </p>
 
-Windows 上的非官方额度桌宠，可查看 SuperGrok 和 Grok Bot 的周额度、Cursor 的两个额度池，以及 Codex 和 Claude Code 订阅的 5 小时和周额度。程序代码采用 MIT；角色素材见 [ASSETS_NOTICE.md](ASSETS_NOTICE.md)。
+Windows 上的非官方额度桌宠，可查看 Codex、Claude Code 订阅的 5 小时和周额度，并读取兼容的旧版 SuperGrok、Grok Bot 和 Cursor 套餐。程序代码采用 MIT；角色素材见 [ASSETS_NOTICE.md](ASSETS_NOTICE.md)。
 
 新装默认形象是 **旧壳寄居蟹**。靠近它展开额度，停在额度条上看重置时间。也可以单独启用时钟、秒表和倒计时。已有皮肤选择会保留。上方演示使用示例数据。
 
 设置可让桌宠随 Grok Build、Cursor、ChatGPT 或 Claude 启动。ChatGPT 和 Claude 的开关默认关闭，仅按进程名识别。Claude Code 与 Claude 桌面版同名，也可能触发启动。
+
+**旧套餐与 The X Subscription**：旧 Cursor 按月显示套餐包含的模型池，旧 SuperGrok 和旧 Grok Bot 按各自的周额度显示。新版 Grok Build 的名称或 CLI 版本不代表账号已换套餐。The X Subscription 的共享周额度请到 [Grok Usage](https://grok.com/dashboard) 查看，桌宠暂未验证其读数。
 
 更完整的中文说明：[使用说明.txt](使用说明.txt) · [README.zh-CN.md](README.zh-CN.md)
 
@@ -45,7 +47,7 @@ Windows 10/11。数据在 `%LOCALAPPDATA%\GrokUsagePet`。设置 → 卸载，�
 
 ## Install
 
-An unofficial Windows desktop pet for SuperGrok and Grok Bot weekly limits, two Cursor usage pools, and the five-hour and weekly limits for Codex and Claude Code subscriptions.
+An unofficial Windows desktop pet for Codex and Claude Code five-hour and weekly subscription limits, with support for compatible legacy SuperGrok, Grok Bot, and Cursor plans.
 
 Download **`GrokUsagePet-v0.3.22-Windows-x64.zip`** from the
 [latest GitHub Release](https://github.com/MGMTopia/grok-usage-pet/releases/latest).
@@ -58,6 +60,8 @@ Python is not required.
 **CRT Crab** is the default for fresh installs and stars in the demo above, which uses sample data. Saved skin choices carry forward. Other themes are available in Settings → Appearance.
 
 Hover over the pet to open the quota panel, then hover over a row to see its reset time. The clock, stopwatch, and countdown can be used independently of quota. Settings can start the pet with Grok Build, Cursor, ChatGPT, or Claude. The ChatGPT and Claude switches are off until enabled and detect only process names. Claude Code can trigger the Claude switch because it shares the process name.
+
+Legacy Cursor plans show the monthly model pools included in the plan; legacy Grok and Grok Bot show their respective weekly meters. App branding and CLI versions do not identify the billing plan. For The X Subscription, use the [Grok dashboard](https://grok.com/dashboard) for the shared weekly quota until the desktop pet can verify the new meter.
 
 Windows 10/11.
 

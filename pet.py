@@ -51,6 +51,7 @@ from pet_view_model import (
     pool_remainings,
     pool_tip_lines,
     remaining_bar_level,
+    visible_quota_rows,
 )
 from skin_catalog import SkinCatalog
 
@@ -2355,7 +2356,7 @@ class UsagePet:
         return self._photos.get(mood) or self._photos.get("idle")
 
     def visible_rows(self) -> tuple[str, ...]:
-        return tuple(key for key in BUBBLE_ROWS if self.enabled.get(key, True))
+        return visible_quota_rows(BUBBLE_ROWS, self.enabled, self.snap)
 
     def persist(self) -> None:
         x, y = self._collapsed_origin()
@@ -3939,7 +3940,7 @@ class UsagePet:
 
     def _apply_fetch_result(self, snap: dict | None, err: str | None) -> None:
         self._busy = False
-        if snap is not None and fu.snapshot_is_usable(snap):
+        if snap is not None and fu.snapshot_updates_display(snap):
             self.snap = snap
             self.error = err
             reaction = quota_fetch_oneshot(

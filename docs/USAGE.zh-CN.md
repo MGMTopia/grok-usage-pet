@@ -40,6 +40,10 @@ Grok Bot、Cursor、Codex 和 Claude Code 订阅的额度与重置时间。它�
 程序约每 60 秒刷新一次。如果只有一个服务已登录，另一个服务空白属于
 正常情况。所有来源都失败时会保留上一次有效快照，不会用空数据覆盖。
 
+旧 Cursor 的模型池按月显示，旧 SuperGrok 与旧 Grok Bot 按各自的周额度显示。
+已识别的 The X Subscription 账号请到 [Grok Usage](https://grok.com/dashboard) 查询共享周额度。
+如果接口明确返回统一套餐或不兼容的额度格式，桌宠会清掉受影响的旧读数。
+
 ## 隐私与安全
 
 程序使用已有本地登录，不需要单独注册账号：

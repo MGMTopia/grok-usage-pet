@@ -3,7 +3,7 @@ AI Quota Pet / AI 额度桌宠
 
 版本：0.3.22（GitHub 标签 v0.3.22）
 
-看 SuperGrok 和 Grok Bot 周额度、Cursor 的两个额度池，以及 Codex 和 Claude Code 订阅 5 小时和周额度的透明桌宠。
+查看 Codex 和 Claude Code 订阅的 5 小时及周额度，以及兼容的旧版 SuperGrok、Grok Bot 和 Cursor 额度的透明桌宠。
 不是 xAI / Cursor / OpenAI / Anthropic 官方软件。账单接口以后可能会变。
 
 新装默认是原创的「旧壳寄居蟹」。经典 Pip 和布偶猫初九仍可在设置 → 形象中切换，已有选择会保留。
@@ -37,6 +37,7 @@ AI Quota Pet / AI 额度桌宠
 本程序只读取账单，不消耗对话 token，也不会把登录文件打进压缩包或上传。
 如果只有其中一边登录，另一边空白属于正常情况。
 如果本次所有来源都抓取失败，程序会保留上一次成功额度，不会用空数据覆盖。
+若服务明确返回统一套餐名称或账单格式已不兼容，会隐藏受影响的旧读数。The X Subscription 的共享周额度请到 https://grok.com/dashboard 查看。
 
 用法
 ----

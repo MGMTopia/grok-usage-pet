@@ -3,10 +3,10 @@
 **会随皮肤变化的 Windows AI 额度桌宠** · [English](README.md) · 中文
 
 <p align="center">
-  <img src="docs/preview.gif" alt="旧壳寄居蟹展开示例额度面板，展示 SuperGrok、Grok Bot、Cursor、Codex 和 Claude Code" />
+  <img src="docs/preview.gif" alt="旧壳寄居蟹展开示例额度面板，展示 Codex 和 Claude Code 的 5 小时及周额度" />
 </p>
 
-Windows 上的非官方透明桌宠，用来看 SuperGrok 和 Grok Bot 的周额度、Cursor 的两个额度池，以及 Codex 和 Claude Code 订阅的 5 小时和周额度。不是 xAI、Cursor、OpenAI 或 Anthropic 官方软件。
+Windows 上的非官方透明桌宠，用来看 Codex 和 Claude Code 订阅的 5 小时和周额度，同时读取兼容的旧版 SuperGrok、Grok Bot 和 Cursor 套餐。The X Subscription 的共享周额度请到 [Grok Usage](https://grok.com/dashboard) 查看，桌宠暂未验证其读数。
 
 新装默认形象是原创的 **旧壳寄居蟹**。上方演示用示例数据展示它如何展开额度面板。其他皮肤可在设置 → 形象中切换，已有皮肤选择会保留。程序代码采用 MIT，素材说明见 [ASSETS_NOTICE.md](ASSETS_NOTICE.md)。
 

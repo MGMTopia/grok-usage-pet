@@ -11,16 +11,12 @@ ROOT = Path(__file__).resolve().parents[1]
 SKIN = ROOT / "skins" / "crt-crab"
 OUT = ROOT / "docs" / "preview.gif"
 ROWS = (
-    ("SuperGrok", 72, None),
-    ("Grok Bot", 61, None),
-    ("Cursor models", 48, None),
-    ("Other Cursor models", 84, None),
     ("Codex", 67, 81),
     ("Claude Code", 90, 76),
 )
 BG = "#E2EBE7"
 TEXT = "#273F36"
-WIDTH, HEIGHT = 410, 452
+WIDTH, HEIGHT = 410, 329
 
 
 def font(size: int):
@@ -33,9 +29,10 @@ def font(size: int):
 def panel(theme: dict) -> Image.Image:
     card = Image.new("RGBA", (WIDTH, HEIGHT))
     draw = ImageDraw.Draw(card)
-    draw.rounded_rectangle((23, 23, 391, 274), radius=20, fill=theme["bubbleShadow"])
+    bottom = 78 + len(ROWS) * 32
+    draw.rounded_rectangle((23, 23, 391, bottom + 4), radius=20, fill=theme["bubbleShadow"])
     draw.rounded_rectangle(
-        (19, 19, 387, 270), radius=20, fill=theme["bubbleFill"],
+        (19, 19, 387, bottom), radius=20, fill=theme["bubbleFill"],
         outline=theme["bubbleOutline"], width=2,
     )
     draw.text((36, 34), "Quota", fill=TEXT, font=font(16))
@@ -43,17 +40,14 @@ def panel(theme: dict) -> Image.Image:
     for index, (name, remaining, weekly) in enumerate(ROWS):
         top = 64 + index * 32
         draw.text((36, top), name, fill=TEXT, font=font(14))
-        value = f"{remaining}%" if weekly is None else f"{remaining}% (5h)  /  {weekly}% (7d)"
+        value = f"{remaining}% (5h)  /  {weekly}% (7d)"
         draw.text((370, top), value, fill=TEXT, font=font(14), anchor="ra")
         y = top + 19
         draw.rounded_rectangle((36, y, 370, y + 6), 3, fill=theme["barTrack"])
         color = theme["barMid"] if remaining < 50 else theme["barOk"]
         end = 36 + round(334 * remaining / 100)
-        if weekly is None:
-            draw.rounded_rectangle((36, y, end, y + 6), 3, fill=color)
-        else:
-            draw.rectangle((36, y, end, y + 2), fill=color)
-            draw.rectangle((36, y + 4, 36 + round(334 * weekly / 100), y + 6), fill=theme["barLayerDark"])
+        draw.rectangle((36, y, end, y + 2), fill=color)
+        draw.rectangle((36, y + 4, 36 + round(334 * weekly / 100), y + 6), fill=theme["barLayerDark"])
     return card
 
 

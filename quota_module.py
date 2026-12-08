@@ -57,8 +57,8 @@ class QuotaModule:
             err = None
             if snap.get("errors"):
                 err = "；".join(f"{k}: {v}" for k, v in snap["errors"].items())
-            if fu.snapshot_is_usable(snap):
-                return ModuleRefreshResult(ok=True, snapshot=snap, error=err)
+            if fu.snapshot_updates_display(snap):
+                return ModuleRefreshResult(ok=fu.snapshot_is_usable(snap), snapshot=snap, error=err)
             return ModuleRefreshResult(ok=False, snapshot=None, error=err)
         except (Exception, SystemExit) as exc:
             return ModuleRefreshResult(ok=False, snapshot=None, error=fu.redact_sensitive_text(exc))
