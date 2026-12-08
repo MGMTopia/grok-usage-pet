@@ -40,14 +40,14 @@ class PetViewModelTests(unittest.TestCase):
         self.assertEqual(rows, ("cm", "cx", "cl"))
         pool = build_pools(snap)["cm"]
         self.assertEqual(pool["tag"], "月")
-        self.assertEqual(format_pool_pct(pool), "74% / 22%")
+        self.assertEqual(format_pool_pct(pool), "74%  22%")
         self.assertEqual(pool_remainings(pool), [74, 22])
         tip = pool_tip_lines(pool)
         self.assertIn("自有模型  74%", tip)
         self.assertIn("其他模型  22%", tip)
         self.assertEqual(sum(line.startswith("重置 ") for line in tip), 1)
         monthly.pop("other_models")
-        self.assertEqual(format_pool_pct(build_pools(snap)["cm"]), "74% / —")
+        self.assertEqual(format_pool_pct(build_pools(snap)["cm"]), "74%  —")
 
     def test_build_pools_handles_empty_snapshot(self) -> None:
         pools = build_pools(None)

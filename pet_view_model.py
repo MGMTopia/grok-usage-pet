@@ -94,16 +94,15 @@ def format_pool_pct(pool: dict) -> str:
     if layers:
         if all(layer.get("remaining") is None for layer in layers):
             return "…"
-        if pool.get("split_meters"):
-            value = " / ".join(
-                format_remaining_pct(layer["remaining"]) if layer.get("remaining") is not None else "—"
-                for layer in layers
-            )
-        else:
-            value = "  ".join(format_remaining_pct(layer.get("remaining")) for layer in layers)
+        value = "  ".join(_layer_pct(pool, layer) for layer in layers)
     else:
         value = format_remaining_pct(pool.get("remaining"))
     return f"~{value}" if pool.get("cached") and value != "…" else value
+
+
+def _layer_pct(pool: dict, layer: dict) -> str:
+    value = layer.get("remaining")
+    return "—" if value is None and pool.get("shared_reset") else format_remaining_pct(value)
 
 
 def pool_remainings(pool: dict) -> list[float]:
@@ -190,15 +189,15 @@ def pool_tip_lines(pool: dict, *, fetching: bool = False, language: str = "zh-CN
             lines.append(format_pool_pct(pool))
             for layer in layers:
                 rem = layer.get("remaining")
-                value = "—" if rem is None and pool.get("split_meters") else format_remaining_pct(rem)
+                value = _layer_pct(pool, layer)
                 lines.append(f"{layer['label']}  {value}")
-                if rem is None or pool.get("split_meters"):
+                if rem is None or pool.get("shared_reset"):
                     continue
                 when, left = format_reset(layer.get("reset"), language=language)
                 lines.append(when)
                 if left:
                     lines.append(left)
-            if pool.get("split_meters"):
+            if pool.get("shared_reset"):
                 when, left = format_reset(pool.get("reset"), language=language)
                 lines.append(when)
                 if left:
@@ -279,7 +278,7 @@ def build_pools(snap: dict | None, *, language: str = "zh-CN", cached: bool = Fa
                 _window_layer(monthly, "cursor_models", label="First-party models" if english else "自有模型", tone="light"),
                 _window_layer(monthly, "other_models", label="Other models" if english else "其他模型", tone="dark"),
             ],
-            "split_meters": True,
+            "shared_reset": True,
             "extra": [meta["cm"]["cover"], *cursor_extra(monthly, "other_models", language=language)],
         },
         "om": {

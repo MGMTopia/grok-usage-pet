@@ -4420,7 +4420,6 @@ class UsagePet:
                     12,
                     pool["remaining"],
                     layers=pool.get("layers"),
-                    split_meters=pool.get("split_meters", False),
                 )
 
     def _draw_bow(self, x: float, y: float) -> None:
@@ -4587,20 +4586,10 @@ class UsagePet:
         else:
             self.canvas.create_rectangle(x, y, x2, y + h, fill=fill, outline="")
 
-    def _bar(self, x: int, y: int, w: int, h: int, remaining, layers=None, *, split_meters: bool = False) -> None:
+    def _bar(self, x: int, y: int, w: int, h: int, remaining, layers=None) -> None:
         c = self.canvas
         ui = style()
         cute = ui.get("bar_style") != "square"
-        if split_meters and layers:
-            height = (h - 2) // 2
-            for index, layer in enumerate(layers):
-                top = y + index * (height + 2)
-                self._fill_bar(x, top, w, height, 100, ui["bar_track"], cute)
-                value = layer.get("remaining")
-                if value is not None:
-                    fill = remaining_bar_fill(value, ui, tone=layer["tone"])
-                    self._fill_bar(x, top, w, height, value, fill, cute)
-            return
         if cute:
             canvas_round_rect(c, x, y, x + w, y + h, h / 2, fill=ui["bar_track"], outline="")
         else:

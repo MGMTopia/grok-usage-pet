@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Give legacy Cursor one monthly quota switch and one row with separate
-  first-party and other-model bars. Keep the X Subscription help separate
+- Give legacy Cursor one monthly quota switch and use the shared two-layer
+  bar for the first-party and other-model meters. Keep the X Subscription help separate
   from the legacy switches and prevent long labels from squeezing the switches.
 
 - Link to the official Grok usage page and the quota FAQ from Settings.
