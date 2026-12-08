@@ -89,6 +89,11 @@ whether the local snapshot was updated; they do not print authenticated quota
 values or provider error details to stdout/stderr. The plain-text summary also
 omits provider error details.
 
+The optional ChatGPT and Claude launch switches are off by default. The
+watcher matches local process names without inspecting command lines, window
+titles, or account files for those launch checks. Claude Code shares Claude's
+process name and can trigger the Claude switch.
+
 If Cursor launch integration is enabled, the app updates
 `%USERPROFILE%\.cursor\hooks.json`. It preserves unrelated fields and removes
 only entries marked `managedBy: grok-usage-pet`.

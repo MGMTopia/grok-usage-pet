@@ -3,12 +3,12 @@
 **会随皮肤变化的 Windows AI 额度桌宠** · [English](README.md) · 中文
 
 <p align="center">
-  <img src="docs/preview.gif" alt="AI 额度桌宠：SuperGrok、Grok Bot、Cursor、Codex 余量" />
+  <img src="docs/preview.gif" alt="旧壳寄居蟹展开示例额度面板，展示 SuperGrok、Grok Bot、Cursor、Codex 和 Claude Code" />
 </p>
 
-Windows 上的非官方透明桌宠，用来看 SuperGrok 周额度、Grok Bot 周额度、Cursor 两个月额度池，以及 Codex 和 Claude Code 订阅（一条上 5 小时同色、周额度略深）。不是 xAI、Cursor、OpenAI 或 Anthropic 官方软件。账单接口以后可能会变。
+Windows 上的非官方透明桌宠，用来看 SuperGrok 和 Grok Bot 的周额度、Cursor 的两个额度池，以及 Codex 和 Claude Code 订阅的 5 小时和周额度。不是 xAI、Cursor、OpenAI 或 Anthropic 官方软件。
 
-程序代码是 MIT。新装默认形象是原创的 **旧壳寄居蟹**，与经典 Pip、布偶猫初九和非官方同人加藤惠一起在设置 → 形象中提供。已有皮肤选择会保留。上方预览仍是经典 Pip。素材说明见 [ASSETS_NOTICE.md](ASSETS_NOTICE.md)。
+新装默认形象是原创的 **旧壳寄居蟹**。上方演示用示例数据展示它如何展开额度面板。其他皮肤可在设置 → 形象中切换，已有皮肤选择会保留。程序代码采用 MIT，素材说明见 [ASSETS_NOTICE.md](ASSETS_NOTICE.md)。
 
 ## 安装
 
@@ -35,13 +35,13 @@ Windows 10/11。数据在 `%LOCALAPPDATA%\GrokUsagePet`。设置 → 卸载，�
 | 杀毒隔离 exe，或「创建桌面快捷方式」失败 | 本程序**不会**关闭杀毒或自动加白名单。在 Windows 安全中心允许 `GrokUsagePet.exe`。若受控文件夹访问挡住桌面，把程序目录里的 `.lnk` 拖到桌面，或右键 exe → 发送到 → 桌面快捷方式。 |
 | 有的额度条是空的 | 只显示已经登录过的来源。纯 API Key 的 Codex 或 Claude 没有剩余百分比，请用套餐登录。 |
 | SuperGrok 睡醒后空白 | 一般会自行用本机 refresh token 续期。仍提示登录过期就再运行一次 `grok login`。 |
-| 右键退出后，Grok / Cursor 还开着，宠物不回来 | 故意的。重新启动 Grok 或 Cursor，或自己再打开宠物。 |
+| 右键退出后，关联应用还开着，宠物不回来 | 重新启动已启用联动的应用，或手动打开宠物。 |
 | 这一次所有来源都没抓到 | 会保留上一次成功额度，不会用空数据覆盖。 |
 | macOS 打不开这个 zip | 这是 Windows 包，不是 `.app`。请在 Mac 上用源码运行或执行 `pack-mac.sh`。 |
 
 更完整的操作说明：[使用说明.txt](使用说明.txt)
 
-项目对外名称从本版起更新为 **AI Quota Pet / AI 额度桌宠**，以覆盖 Grok、Cursor、Codex 及未来的可选信息模块。为保证原地升级，v0.x 继续沿用 `GrokUsagePet.exe`、`%LOCALAPPDATA%\GrokUsagePet`、现有仓库地址和更新通道；后续兼容方案见[路线图](docs/ROADMAP.zh-CN.md)。
+**AI Quota Pet / AI 额度桌宠**沿用 `GrokUsagePet.exe`、`%LOCALAPPDATA%\GrokUsagePet`、现有仓库地址和更新通道，便于老版本原地升级。后续兼容方案见[路线图](docs/ROADMAP.zh-CN.md)。
 
 ## 用法
 
@@ -53,6 +53,7 @@ Windows 10/11。数据在 `%LOCALAPPDATA%\GrokUsagePet`。设置 → 卸载，�
 - 双击：固定 / 取消固定额度条
 - 右键：刷新、设置主题、创建桌面快捷方式或退出
 - 设置 → 时钟 / 额度：两个板块分开开关，展开后可切换。倒计时结束会切到时钟、弹出「时间到」、跳跃并响提示音
+- 设置可让桌宠随 Grok Build、Cursor、ChatGPT 或 Claude 启动。ChatGPT 和 Claude 开关默认关闭，仅识别进程名。Claude Code 与 Claude 桌面版同名，也可能触发启动
 - 右键菜单不再使用系统默认样式，会跟随当前皮肤显示清晰的标题、悬停反馈、键盘焦点和危险操作颜色；设置、提示、倒计时提醒与卸载确认采用可拖动的自定义窗口栏，并直接继承额度气泡的填充、描边、强调色和文字颜色
 - 设置窗口使用随当前皮肤变化的分类菜单，一次只显示一个板块；标题、菜单、卡片、开关和操作按钮统一继承皮肤配色与视觉语言。顶部语言菜单可即时切换简体中文 / English，并会记住选择
 - 切换皮肤时先显示即时主题进度反馈；新设置窗口在隐藏状态完整构建后原位替换旧窗口，并缓存每套皮肤的精灵帧，避免半成品窗口闪现与重复解码卡顿

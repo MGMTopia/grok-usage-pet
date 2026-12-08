@@ -3,12 +3,14 @@
 **A skin-themed AI quota companion for Windows** · [中文](#安装) · [English](#install)
 
 <p align="center">
-  <img src="docs/preview.gif" alt="AI Quota Pet showing SuperGrok, Grok Bot, Cursor, and Codex remaining quota" />
+  <img src="docs/preview.gif" alt="CRT Crab opens the AI Quota Pet panel with sample usage for SuperGrok, Grok Bot, Cursor, Codex, and Claude Code" />
 </p>
 
-Windows 上的非官方额度桌宠，用来看 SuperGrok 周额度、Grok Bot 周额度、Cursor 月额度、Codex 余量，以及 Claude Code 订阅的 5 小时和周额度。不是 xAI、Cursor、OpenAI 或 Anthropic 官方软件。程序代码是 MIT；角色素材见 [ASSETS_NOTICE.md](ASSETS_NOTICE.md)。
+Windows 上的非官方额度桌宠，可查看 SuperGrok 和 Grok Bot 的周额度、Cursor 的两个额度池，以及 Codex 和 Claude Code 订阅的 5 小时和周额度。程序代码采用 MIT；角色素材见 [ASSETS_NOTICE.md](ASSETS_NOTICE.md)。
 
-新装默认形象是 **旧壳寄居蟹**。右键 → 设置 → 形象 可切换经典 **Original / Pip**、**布偶猫初九**及非官方同人 **Megumi Kato**。已有皮肤选择会保留。上方预览仍是经典 Pip。
+新装默认形象是 **旧壳寄居蟹**。靠近它展开额度，停在额度条上看重置时间。也可以单独启用时钟、秒表和倒计时。已有皮肤选择会保留。上方演示使用示例数据。
+
+设置可让桌宠随 Grok Build、Cursor、ChatGPT 或 Claude 启动。ChatGPT 和 Claude 的开关默认关闭，仅按进程名识别。Claude Code 与 Claude 桌面版同名，也可能触发启动。
 
 更完整的中文说明：[使用说明.txt](使用说明.txt) · [README.zh-CN.md](README.zh-CN.md)
 
@@ -37,13 +39,13 @@ Windows 10/11。数据在 `%LOCALAPPDATA%\GrokUsagePet`。设置 → 卸载，�
 | 杀毒隔离 exe，或「创建桌面快捷方式」失败 | 本程序**不会**关闭杀毒或自动加白名单。在 Windows 安全中心允许 `GrokUsagePet.exe`。若受控文件夹访问挡住桌面，把程序目录里的 `.lnk` 拖到桌面，或右键 exe → 发送到 → 桌面快捷方式。 |
 | 有的额度条是空的 | 只显示已经登录过的来源。纯 API Key 的 Codex 或 Claude 没有剩余百分比，请用套餐登录。 |
 | SuperGrok 睡醒后空白 | 一般会自行用本机 refresh token 续期。仍提示登录过期就再运行一次 `grok login`。 |
-| 右键退出后，Grok / Cursor 还开着，宠物不回来 | 故意的。重新启动 Grok 或 Cursor，或自己再打开宠物。 |
+| 右键退出后，关联应用还开着，宠物不回来 | 重新启动已启用联动的应用，或手动打开宠物。 |
 | 这一次所有来源都没抓到 | 会保留上一次成功额度，不会用空数据覆盖。 |
 | macOS 打不开这个 zip | 这是 Windows 包，不是 `.app`。请在 Mac 上用源码运行或执行 `pack-mac.sh`。 |
 
 ## Install
 
-Unofficial overlay for SuperGrok weekly, Grok Bot weekly, Cursor monthly, Codex, and Claude Code subscription quota. Not an xAI, Cursor, OpenAI, or Anthropic product.
+An unofficial Windows desktop pet for SuperGrok and Grok Bot weekly limits, two Cursor usage pools, and the five-hour and weekly limits for Codex and Claude Code subscriptions.
 
 Download **`GrokUsagePet-v0.3.22-Windows-x64.zip`** from the
 [latest GitHub Release](https://github.com/MGMTopia/grok-usage-pet/releases/latest).
@@ -53,7 +55,9 @@ Python is not required.
 2. Sign in to at least one source (`grok login`, Cursor, ChatGPT-plan `codex login`, or Claude Code `/login`).
 3. Double-click `GrokUsagePet.exe`.
 
-The v0.3.22 zip includes **CRT Crab** (default for fresh installs), **Original / Pip**, **布偶猫初九**, and the unofficial **Megumi Kato** fan theme. Saved skin choices carry forward. The GIF above shows Pip.
+**CRT Crab** is the default for fresh installs and stars in the demo above, which uses sample data. Saved skin choices carry forward. Other themes are available in Settings → Appearance.
+
+Hover over the pet to open the quota panel, then hover over a row to see its reset time. The clock, stopwatch, and countdown can be used independently of quota. Settings can start the pet with Grok Build, Cursor, ChatGPT, or Claude. The ChatGPT and Claude switches are off until enabled and detect only process names. Claude Code can trigger the Claude switch because it shares the process name.
 
 Windows 10/11.
 
@@ -70,7 +74,7 @@ Skin changes keep the Settings window in the same position. The replacement is f
 | Antivirus quarantines the exe, or “create desktop shortcut” fails | This app **does not** turn off antivirus or add exclusions. Allow `GrokUsagePet.exe` in Windows Security. If Controlled Folder Access blocks the desktop, drag the `.lnk` from the program folder onto the desktop, or right-click the exe → Send to → Desktop. |
 | Some quota rows are blank | Only signed-in sources appear. API-key Codex or Claude has no remaining percentage; use the subscription login. |
 | SuperGrok is empty after sleep | It usually refreshes the local token by itself. If it still says the login expired, run `grok login` again. |
-| You quit the pet, Grok/Cursor stay open, and it does not come back | Intended. Restart Grok or Cursor, or open the pet yourself. |
+| You quit the pet and the linked app is still open | Restart the linked app or open the pet manually. |
 | Every source failed this round | The last successful snapshot is kept. Empty data is not written over it. |
 | The zip will not open as an app on macOS | This is a Windows build, not a `.app`. On a Mac, run from source or use `pack-mac.sh`. |
 

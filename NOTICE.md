@@ -1,7 +1,7 @@
 # Notices
 
 AI Quota Pet is an unofficial community project. It is not affiliated with,
-endorsed by, or sponsored by xAI, Cursor, OpenAI, Microsoft, or any anime or
+endorsed by, or sponsored by xAI, Cursor, OpenAI, Anthropic, Microsoft, or any anime or
 media rights holder.
 
 The MIT License in [LICENSE](LICENSE) applies to this project's source code
