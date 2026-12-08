@@ -8,7 +8,7 @@ them.
 |---|---:|---|
 | CPython | Latest Python 3.12 patch selected by `actions/setup-python` | `THIRD_PARTY_LICENSES/PYTHON_LICENSE.txt` |
 | Tcl/Tk | Version bundled with that CPython build | `THIRD_PARTY_LICENSES/TCL_TK_LICENSE.txt` |
-| Pillow and its bundled image libraries | 12.3.0 | `THIRD_PARTY_LICENSES/PILLOW_LICENSE.txt` |
+| Pillow and its bundled image libraries | 13.0.0 | `THIRD_PARTY_LICENSES/PILLOW_LICENSE.txt` |
 | PyInstaller bootloader and runtime hooks | 6.22.2 | `THIRD_PARTY_LICENSES/PYINSTALLER_COPYING.txt` |
 
 The Pillow license copy also contains notices for native libraries included in

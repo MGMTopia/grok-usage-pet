@@ -37,7 +37,9 @@ from localization import LANGUAGE_NAMES, SUPPORTED_LANGUAGES, normalize_language
 from app_version import APP_DISPLAY_NAME, APP_VERSION, INSTALL_MARKER_NAME, INSTALL_MARKER_VALUE
 from snapshot_store import write_text_atomic
 from pet_settings import (
+    CURSOR_MODEL_ROWS,
     DEFAULT_QUOTA_ENABLED,
+    LEGACY_QUOTA_SOURCE_IDS,
     SESSION_LAYOUT_KEYS,
     clamp_info_panel,
     normalize_enabled,
@@ -45,7 +47,9 @@ from pet_settings import (
     normalize_state,
 )
 from pet_view_model import (
+    GROK_USAGE_URL,
     POOL_META,
+    QUOTA_FAQ_URL,
     build_pools,
     format_pool_pct,
     pool_remainings,
@@ -1887,6 +1891,7 @@ class UsagePet:
         self._preview_mode = preview_snapshot is not None
         self.snap: dict | None = preview_snapshot
         self.error: str | None = None
+        self._quota_cached = False
         self.pinned = True if self._preview_mode else False
         self.skin_id = activate_skin(str(load_state().get("skin") or DEFAULT_SKIN_ID))
         self.enabled = load_enabled()
@@ -3194,16 +3199,19 @@ class UsagePet:
         def add_switch(parent: tk.Frame, text: str, var: tk.BooleanVar, command) -> None:
             row = tk.Frame(parent, bg=card_bg)
             row.pack(fill="x", pady=5)
-            tk.Label(
+            cv = tk.Canvas(row, width=46, height=26, bg=card_bg, highlightthickness=0, bd=0)
+            cv.pack(side="right", padx=(8, 0))
+            label = tk.Label(
                 row,
                 text=text,
                 bg=card_bg,
                 fg=ui["settings_text"],
                 font=ui["font_ui"],
                 anchor="w",
-            ).pack(side="left", fill="x", expand=True)
-            cv = tk.Canvas(row, width=46, height=26, bg=card_bg, highlightthickness=0, bd=0)
-            cv.pack(side="right")
+                justify="left",
+            )
+            label.pack(side="left", fill="x", expand=True)
+            row.bind("<Configure>", lambda event: label.configure(wraplength=max(1, event.width - 58)))
 
             def paint(_var=var, _cv=cv) -> None:
                 _cv.delete("all")
@@ -3296,14 +3304,25 @@ class UsagePet:
         hint(_t("clock.hint", "本地功能，不需要账号。展开后点顶部「时钟 / 额度」切换。闹钟按主题绘制，可倒计时或秒表。时间到会弹窗、跳跃，并响一声短提示音。") + permission)
 
         heading("quota")
-        inner = card()
         self._enabled_vars = {}
         settings_pools = build_pools(None, language=lang)
-        for key in BUBBLE_ROWS:
-            var = tk.BooleanVar(value=self.enabled.get(key, True))
-            self._enabled_vars[key] = var
-            meta = settings_pools[key]
-            add_switch(inner, f"{meta['title']}  {meta['tag']}", var, lambda k=key: self._on_toggle(k))
+
+        def quota_switches(parent, keys, *, legacy=False) -> None:
+            suffix = _t("quota.legacy_suffix", "（旧套餐）") if legacy else ""
+            for key in keys:
+                var = tk.BooleanVar(value=self.enabled.get(key, DEFAULT_ENABLED[key]))
+                self._enabled_vars[key] = var
+                meta = settings_pools[key]
+                add_switch(parent, f"{meta['title']}{suffix}  {meta['tag']}", var, lambda k=key: self._on_toggle(k))
+
+        quota_switches(card(), (key for key in BUBBLE_ROWS if key not in LEGACY_QUOTA_SOURCE_IDS))
+        hint(_t("quota.legacy_hint", "以下开关仅适用于旧套餐。旧 Cursor 的两种模型各有月额度，由一个开关控制。"))
+        legacy_card = card()
+        quota_switches(legacy_card, (key for key in LEGACY_QUOTA_SOURCE_IDS if key != CURSOR_MODEL_ROWS[1]), legacy=True)
+        hint(_t("quota.x_unsupported", "The X Subscription 的共享周额度暂不支持自动查询。"))
+        quota_help = card()
+        add_action(quota_help, _t("quota.open_grok_usage", "打开 Grok 官方用量页"), lambda: self._open_url(GROK_USAGE_URL))
+        add_action(quota_help, _t("quota.open_faq", "额度帮助与支持范围"), lambda: self._open_url(QUOTA_FAQ_URL))
         quota_mod = self._modules.get("quota")
         perm = quota_mod.spec.permission_hint() if quota_mod is not None else ""
         permission = f" {perm}。" if lang == "zh-CN" and perm else " " + _t("quota.permission", "")
@@ -3526,12 +3545,16 @@ class UsagePet:
         if var is None:
             return
         self._note_activity()
-        self.enabled[key] = bool(var.get())
+        enabled = bool(var.get())
+        keys = CURSOR_MODEL_ROWS if key == CURSOR_MODEL_ROWS[0] else (key,)
+        self.enabled.update(dict.fromkeys(keys, enabled))
         self.info_panel = self.active_panel() or "quota"
         self.persist()
         self._rebuild_menu()
         self._apply_layout()
         self.draw()
+        if enabled:
+            self.refresh_now()
 
     def _on_toggle_clock(self, key: str) -> None:
         var = getattr(self, "_clock_vars", {}).get(key)
@@ -3943,6 +3966,7 @@ class UsagePet:
         if snap is not None and fu.snapshot_updates_display(snap):
             self.snap = snap
             self.error = err
+            self._quota_cached = False
             reaction = quota_fetch_oneshot(
                 self._remainings(),
                 error=bool(self.error),
@@ -3952,6 +3976,7 @@ class UsagePet:
                 self._play_module_reaction(reaction)
         else:
             self.error = err
+            self._quota_cached = self.snap is not None
         self._apply_layout()
         self.draw()
 
@@ -4056,7 +4081,7 @@ class UsagePet:
             self._draw_reset_tip()
 
     def _pools(self) -> dict:
-        return build_pools(self.snap, language=self.language)
+        return build_pools(self.snap, language=self.language, cached=getattr(self, "_quota_cached", False))
 
     def _draw_panel_tabs(self, c, x0: int, x1: int, y0: int, ui: dict) -> int:
         pad = 14
@@ -4564,7 +4589,7 @@ class UsagePet:
     def _bar(self, x: int, y: int, w: int, h: int, remaining, layers=None) -> None:
         c = self.canvas
         ui = style()
-        cute = style().get("bar_style") != "square"
+        cute = ui.get("bar_style") != "square"
         if cute:
             canvas_round_rect(c, x, y, x + w, y + h, h / 2, fill=ui["bar_track"], outline="")
         else:

@@ -18,6 +18,7 @@ _HOME_PATCH.start()
 
 import fetch_usage as fu  # noqa: E402
 import pet  # noqa: E402
+from pet_settings import SETTINGS_SCHEMA  # noqa: E402
 from quota_module import QuotaModule  # noqa: E402
 
 # This machine may have a fresh Claude Desktop usage history. Keep contract
@@ -120,7 +121,7 @@ class SnapshotContractTests(unittest.TestCase):
             snap = fu.snapshot()
         app = pet.UsagePet.__new__(pet.UsagePet)
         app.snap = snap
-        app.enabled = {"bot": False}
+        app.enabled = {"sg": True, "om": True, "bot": False}
         self.assertEqual(app.visible_rows(), ("sg", "cm", "cx", "cl"))
         pools = pet.build_pools(snap, language="en")
         self.assertEqual(pools["sg"]["remaining"], 80.0)
@@ -142,7 +143,7 @@ class SnapshotContractTests(unittest.TestCase):
         ):
             root = Path(directory)
             (root / "usage.json").write_text('{"remaining_percent": 88}', encoding="utf-8")
-            result = QuotaModule().refresh()
+            result = QuotaModule().refresh({"sg": True})
             self.assertFalse(result.ok)
             self.assertIsNotNone(result.snapshot)
             disk = json.loads((root / "usage.json").read_text(encoding="utf-8"))
@@ -208,6 +209,36 @@ class SnapshotContractTests(unittest.TestCase):
         self.assertFalse(fu.snapshot_is_usable(snap))
         self.assertEqual(fu.exit_code_for_snapshot(snap), 1)
         self.assertNotIn("remaining 0%", fu.one_line(snap))
+
+    def test_disabled_legacy_sources_do_not_read_credentials_or_query_usage(self) -> None:
+        with (
+            mock.patch.object(fu, "grok_auth_file") as grok,
+            mock.patch.object(fu, "load_token") as token,
+            mock.patch.object(fu, "fetch_cursor") as cursor,
+            mock.patch.object(fu, "fetch_codex", return_value=None),
+            mock.patch.object(fu, "fetch_claude", return_value=None),
+        ):
+            snap = fu.snapshot(include_grok=False, include_cursor=False)
+        grok.assert_not_called()
+        token.assert_not_called()
+        cursor.assert_not_called()
+        self.assertEqual(snap["sources"]["grok"], {"status": fu.SOURCE_UNAVAILABLE})
+        self.assertEqual(snap["sources"]["cursor"], {"status": fu.SOURCE_UNAVAILABLE})
+
+    def test_cli_refresh_respects_saved_legacy_opt_in(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.object(fu, "data_dir", return_value=Path(directory)),
+            mock.patch.object(fu, "snapshot", return_value={"status": "failed"}) as fetch,
+        ):
+            fu.fetch_once(quiet=True)
+            fetch.assert_called_once_with(include_grok=False, include_cursor=False)
+            fetch.reset_mock()
+            (Path(directory) / "pet_state.json").write_text(
+                json.dumps({"schema": SETTINGS_SCHEMA, "enabled": {"bot": True}}), encoding="utf-8"
+            )
+            fu.fetch_once(quiet=True)
+            fetch.assert_called_once_with(include_grok=False, include_cursor=True)
 
     def test_fetch_once_does_not_print_private_usage_data(self) -> None:
         private = {

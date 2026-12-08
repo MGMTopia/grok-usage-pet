@@ -204,6 +204,8 @@ class QuotaScenarioTests(unittest.TestCase):
         if cursor in {"plain", "encrypted"}:
             self.assertEqual(snap["sources"]["cursor"]["status"], fu.SOURCE_OK)
             self.assertEqual(snap["cursor"]["grok_bot"]["remaining_percent"], 80.0)
+            self.assertEqual(snap["cursor"]["grok_bot"]["resets_at"], "2030-01-02T00:00:00Z")
+            self.assertEqual(snap["cursor"]["cursor_monthly"]["billing_cycle_end"], "2030-01-01T00:00:00+00:00")
             self.assertEqual(snap["cursor"]["cursor_monthly"]["cursor_models"]["remaining_percent"], 70.0)
             self.assertEqual(snap["cursor"]["cursor_monthly"]["other_models"]["remaining_percent"], 90.0)
         else:

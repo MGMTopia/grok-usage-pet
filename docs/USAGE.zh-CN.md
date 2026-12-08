@@ -1,16 +1,12 @@
 # AI Quota Pet / AI 额度桌宠使用说明
 
-AI Quota Pet 是 Windows 10/11 上的透明桌面宠物，用来查看 SuperGrok、
-Grok Bot、Cursor、Codex 和 Claude Code 订阅的额度与重置时间。它不是 xAI、Cursor、OpenAI
-或 Anthropic 官方软件。
+AI Quota Pet 是 Windows 10/11 上的非官方透明桌宠，默认显示 Codex 和 Claude Code 订阅的额度与重置时间。旧 SuperGrok、Grok Bot 和 Cursor 的额度默认关闭。
 
 ## 安装
 
-1. 从 GitHub Releases 下载当前 Windows x64 ZIP（`GrokUsagePet-v0.3.22-Windows-x64.zip`）。
+1. 从 GitHub Releases 下载当前 Windows x64 ZIP（`GrokUsagePet-v0.3.23-Windows-x64.zip`）。
 2. 解压整个文件夹，不要只复制 EXE。
 3. 至少登录一个数据来源：
-   - SuperGrok：通过 Grok CLI 完成登录；
-   - Grok Bot / Cursor：在 Cursor 中完成登录；
    - Codex：本机 ChatGPT 登录过 Codex（不要用纯 API Key 模式）；
    - Claude：Claude Code 订阅登录（不要用纯 API Key、Bedrock、Vertex 或 Foundry）。
 4. 双击 `GrokUsagePet.exe`。
@@ -40,9 +36,10 @@ Grok Bot、Cursor、Codex 和 Claude Code 订阅的额度与重置时间。它�
 程序约每 60 秒刷新一次。如果只有一个服务已登录，另一个服务空白属于
 正常情况。所有来源都失败时会保留上一次有效快照，不会用空数据覆盖。
 
-旧 Cursor 的模型池按月显示，旧 SuperGrok 与旧 Grok Bot 按各自的周额度显示。
-已识别的 The X Subscription 账号请到 [Grok Usage](https://grok.com/dashboard) 查询共享周额度。
+仅仍使用兼容旧套餐的用户需要到「设置 → 额度板块」开启旧来源。旧 Cursor 用一个开关和一行月额度分别显示两种模型的剩余量，旧 SuperGrok 与旧 Grok Bot 各自显示周额度。从旧设置升级时，旧套餐开关会重置一次。
+**The X Subscription 的共享周额度暂不支持自动查询**，请到 [Grok 用量页](https://grok.com/dashboard/usage) 查看。如仍在用 v0.3.22 或更早版本，可手动关掉旧额度条。
 如果接口明确返回统一套餐或不兼容的额度格式，桌宠会清掉受影响的旧读数。
+设置中可直接打开 Grok 官方用量页。额度前的 `~` 表示上次成功读数，重置时间缺失时显示未知。更多套餐区别、空白原因和已验证范围见[额度常见问题](QUOTA-FAQ.md#中文)。
 
 ## 隐私与安全
 

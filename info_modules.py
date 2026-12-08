@@ -46,7 +46,7 @@ class InfoModule(Protocol):
     def wants_refresh(self, enabled: dict[str, bool] | None) -> bool:
         ...
 
-    def refresh(self) -> ModuleRefreshResult:
+    def refresh(self, enabled: dict[str, bool] | None = None) -> ModuleRefreshResult:
         ...
 
 
@@ -80,7 +80,7 @@ class ModuleHost:
             if not module.wants_refresh(enabled):
                 continue
             try:
-                results[module.spec.id] = module.refresh()
+                results[module.spec.id] = module.refresh(enabled)
             except (Exception, SystemExit) as exc:
                 results[module.spec.id] = ModuleRefreshResult(ok=False, error=str(exc)[:240])
         return results

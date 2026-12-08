@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from localization import normalize_language
 
-SETTINGS_SCHEMA = 2
+SETTINGS_SCHEMA = 3
 SESSION_LAYOUT_KEYS = ("pinned", "expanded")
 QUOTA_MODULE_ID = "quota"
 QUOTA_SOURCE_IDS = ("sg", "bot", "cm", "om", "cx", "cl")
-DEFAULT_QUOTA_ENABLED = {key: True for key in QUOTA_SOURCE_IDS}
+CURSOR_MODEL_ROWS = ("cm", "om")
+LEGACY_QUOTA_SOURCE_IDS = ("sg", "bot", "cm", "om")
+DEFAULT_QUOTA_ENABLED = {key: key not in LEGACY_QUOTA_SOURCE_IDS for key in QUOTA_SOURCE_IDS}
 CLOCK_MODULE_ID = "clock"
 CLOCK_SOURCE_IDS = ("time", "timer")
 DEFAULT_CLOCK_ENABLED = {key: True for key in CLOCK_SOURCE_IDS}
@@ -27,9 +29,21 @@ def normalize_enabled(raw: object) -> dict[str, bool]:
     for key in QUOTA_SOURCE_IDS:
         if key in raw:
             enabled[key] = bool(raw[key])
+    # The settings switch covers both model meters. Preserve any earlier
+    # Cursor opt-in when loading settings written with separate switches.
+    cursor_enabled = any(enabled[key] for key in CURSOR_MODEL_ROWS)
+    enabled.update(dict.fromkeys(CURSOR_MODEL_ROWS, cursor_enabled))
     if "cx" not in raw and ("cx5" in raw or "cxw" in raw):
         enabled["cx"] = bool(raw.get("cx5", True)) or bool(raw.get("cxw", True))
     return enabled
+
+
+def legacy_quota_fetch_options(raw: object) -> dict[str, bool]:
+    enabled = normalize_enabled(raw)
+    return {
+        "include_grok": enabled["sg"],
+        "include_cursor": any(enabled[key] for key in ("bot", "cm", "om")),
+    }
 
 
 def quota_module_enabled(state: dict | None) -> bool:
@@ -107,6 +121,11 @@ def normalize_state(raw: object) -> dict:
     interaction["info_panel"] = normalize_info_panel(panel)
 
     enabled = _quota_enabled_from(data, modules)
+    schema = data.get("schema")
+    if not isinstance(schema, int) or schema < SETTINGS_SCHEMA:
+        # Earlier versions saved all four defaults as True with no record of
+        # which switches the user touched. Require a fresh opt-in after upgrade.
+        enabled.update(dict.fromkeys(LEGACY_QUOTA_SOURCE_IDS, False))
     quota = _as_dict(modules.get(QUOTA_MODULE_ID))
     quota["enabled"] = enabled
     modules[QUOTA_MODULE_ID] = quota

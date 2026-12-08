@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import fetch_usage as fu
 from info_modules import ModulePermission, ModuleRefreshResult, ModuleSpec
-from pet_settings import QUOTA_MODULE_ID, QUOTA_SOURCE_IDS, quota_module_enabled
-from pet_view_model import build_pools, pool_remainings
+from pet_settings import QUOTA_MODULE_ID, QUOTA_SOURCE_IDS, legacy_quota_fetch_options, quota_module_enabled
+from pet_view_model import build_pools, pool_remainings, visible_quota_rows
 
 QUOTA_SPEC = ModuleSpec(
     id=QUOTA_MODULE_ID,
@@ -34,9 +34,8 @@ class QuotaModule:
     def wants_refresh(self, enabled: dict[str, bool] | None) -> bool:
         return quota_module_enabled({"enabled": enabled or {}})
 
-    def visible_rows(self, enabled: dict[str, bool] | None) -> tuple[str, ...]:
-        values = enabled or {}
-        return tuple(key for key in QUOTA_SOURCE_IDS if values.get(key, True))
+    def visible_rows(self, enabled: dict[str, bool] | None, snap: dict | None = None) -> tuple[str, ...]:
+        return visible_quota_rows(QUOTA_SOURCE_IDS, enabled or {}, snap)
 
     def pools(self, snap: dict | None) -> dict:
         return build_pools(snap)
@@ -46,13 +45,13 @@ class QuotaModule:
             return []
         pools = self.pools(snap)
         vals: list[float] = []
-        for key in self.visible_rows(enabled):
+        for key in self.visible_rows(enabled, snap):
             vals.extend(pool_remainings(pools[key]))
         return vals
 
-    def refresh(self) -> ModuleRefreshResult:
+    def refresh(self, enabled: dict[str, bool] | None = None) -> ModuleRefreshResult:
         try:
-            snap = fu.snapshot()
+            snap = fu.snapshot(**legacy_quota_fetch_options(enabled))
             fu.write_snapshot(snap)
             err = None
             if snap.get("errors"):

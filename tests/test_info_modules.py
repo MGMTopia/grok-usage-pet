@@ -14,7 +14,7 @@ class _BoomModule:
     def wants_refresh(self, enabled: dict[str, bool] | None) -> bool:
         return True
 
-    def refresh(self) -> ModuleRefreshResult:
+    def refresh(self, enabled: dict[str, bool] | None = None) -> ModuleRefreshResult:
         raise RuntimeError("module exploded")
 
 
@@ -24,7 +24,7 @@ class _OkModule:
     def wants_refresh(self, enabled: dict[str, bool] | None) -> bool:
         return True
 
-    def refresh(self) -> ModuleRefreshResult:
+    def refresh(self, enabled: dict[str, bool] | None = None) -> ModuleRefreshResult:
         return ModuleRefreshResult(ok=True, snapshot={"id": "ok"})
 
 
@@ -62,6 +62,19 @@ class InfoModuleHostTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertIsNone(result.snapshot)
         self.assertEqual(result.error, "redacted")
+
+    def test_host_passes_explicit_legacy_opt_in_to_quota_fetch(self) -> None:
+        host = ModuleHost((QuotaModule(),))
+        for enabled, expected in (
+            ({"cx": True}, (False, False)),
+            ({"sg": True}, (True, False)),
+            ({"om": True}, (False, True)),
+        ):
+            with self.subTest(enabled=enabled), mock.patch(
+                "quota_module.fu.snapshot", return_value={"status": "failed"}
+            ) as fetch:
+                host.refresh_enabled(enabled)
+                fetch.assert_called_once_with(include_grok=expected[0], include_cursor=expected[1])
 
     def test_quota_refresh_keeps_unusable_snapshot_out_of_result(self) -> None:
         module = QuotaModule()

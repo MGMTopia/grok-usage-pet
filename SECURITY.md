@@ -11,6 +11,10 @@ checksum file. There is no silent replacement and no other update server.
 
 The app does not require a separate account. It uses existing local sessions:
 
+Legacy SuperGrok, Grok Bot, and Cursor quota are opt-in in the desktop app.
+When those switches are off, the desktop app skips their credential reads
+and quota requests. The X Subscription shared allowance is not fetched.
+
 - Reads the first Grok account from `GROK_HOME/auth.json`, or
   `%USERPROFILE%\.grok\auth.json` by default.
 - Opens Cursor's `state.vscdb` in read-only SQLite mode to obtain the local

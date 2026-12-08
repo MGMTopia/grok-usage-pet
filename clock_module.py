@@ -299,7 +299,7 @@ class ClockModule:
     def rows(self, enabled: dict[str, bool] | None, clock: dict, now: float) -> dict[str, dict]:
         return clock_rows(enabled, clock, now=now)
 
-    def refresh(self) -> ModuleRefreshResult:
+    def refresh(self, enabled: dict[str, bool] | None = None) -> ModuleRefreshResult:
         return ModuleRefreshResult(ok=True)
 
     def is_enabled(self, clock_enabled: dict[str, bool] | None) -> bool:
