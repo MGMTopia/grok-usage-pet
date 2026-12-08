@@ -30,7 +30,7 @@ Windows 上的非官方额度桌宠，默认显示 Codex 和 Claude Code 订阅�
    - Claude：Claude Code 订阅登录（`claude /login`）。纯 API Key、Bedrock、Vertex、Foundry 没有剩余百分比
 3. 双击 `GrokUsagePet.exe`。
 
-已发布的 v0.3.22 ZIP 仍可能显示旧额度条。使用 The X Subscription 的用户请在「设置 → 额度」关闭这些旧来源。新版首次升级会重置这四个开关，旧套餐用户可重新启用。
+已发布的 v0.3.22 ZIP 仍可能显示旧额度条。使用 The X Subscription 的用户请在「设置 → 额度板块」关闭这些旧来源。新版首次升级会重置旧套餐开关，旧套餐用户可重新启用。新版旧 Cursor 用一个开关控制两项月额度，余额各自显示。
 
 Windows 10/11。数据在 `%LOCALAPPDATA%\GrokUsagePet`。设置 → 卸载，或 `--uninstall`，只清本机集成，不动 Grok / Cursor / Codex / Claude 登录。
 

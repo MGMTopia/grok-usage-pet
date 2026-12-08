@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Give legacy Cursor one monthly quota switch and one row with separate
+  first-party and other-model bars. Keep the X Subscription help separate
+  from the legacy switches and prevent long labels from squeezing the switches.
+
 - Link to the official Grok usage page and the quota FAQ from Settings.
   Mark cached readings and avoid guessing reset times, on-demand status,
   or billed amounts when the provider omits them.

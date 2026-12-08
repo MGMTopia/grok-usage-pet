@@ -97,6 +97,14 @@ class SettingsMigrationTests(unittest.TestCase):
     def test_fresh_install_enables_only_codex_and_claude_quota(self) -> None:
         self.assertEqual(normalize_enabled(None), dict.fromkeys(LEGACY_QUOTA_SOURCE_IDS, False) | {"cx": True, "cl": True})
 
+    def test_saved_cursor_opt_in_enables_both_model_meters(self) -> None:
+        for old_key in ("cm", "om"):
+            with self.subTest(old_key=old_key):
+                state = normalize_state({"schema": SETTINGS_SCHEMA, "enabled": {old_key: True}})
+                self.assertTrue(state["enabled"]["cm"])
+                self.assertTrue(state["enabled"]["om"])
+                self.assertFalse(state["enabled"]["bot"])
+
     def test_old_implicit_defaults_reset_and_new_opt_in_persists(self) -> None:
         old = normalize_state({"schema": 2, "enabled": dict.fromkeys(DEFAULT_QUOTA_ENABLED, True) | {"cx": False}})
         self.assertTrue(all(not old["enabled"][key] for key in LEGACY_QUOTA_SOURCE_IDS))

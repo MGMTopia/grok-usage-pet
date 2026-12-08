@@ -8,7 +8,7 @@
 
 | 我用的是什么套餐？ | 桌宠该显示什么？ |
 |---|---|
-| 尚未迁移的旧 Cursor | Cursor 模型的月额度；套餐另含第三方模型额度且服务返回有效读数时，也可显示「其他模型」。两项各自计算。 [旧 Cursor 套餐](https://prod.cursor.com/docs/account/pricing/legacy-cursor-plans) |
+| 尚未迁移的旧 Cursor | 一个 Cursor 开关和一行月额度，左边是自有模型，右边是其他模型；悬停可看名称和重置时间。两项独立计量，缺少其他模型读数时显示「—」。 [旧 Cursor 套餐](https://docs.grok.com/build/agents-window/account/pricing/legacy-cursor-plans) |
 | 尚未迁移的旧 SuperGrok | Grok 产品共用的周额度。旧 Grok Bot 即使通过 SuperGrok 获得权益，也按 Bot 自己的表计显示。 [SuperGrok 周额度](https://grok.com/help/usage-and-limits/how-do-supergroks-weekly-usage-limits-work) · [Grok Bot FAQ](https://docs.grok.com/grok-bot/faq) |
 | 旧 Grok Bot 权益 | Bot 的独立周表计。关联 SuperGrok 或 X Premium+ 不会叠加权益；额外的按量费用也不计入这条剩余额度。 [Grok Bot 计费说明](https://grok.com/help/grok-bot/plans) |
 | The X Subscription | 在 [Grok 官方用量页](https://grok.com/dashboard/usage) 看共享周额度和重置时间。第三方模型或超额用量可能从预付余额扣费；预付余额与周额度分别管理。 [官方额度规则](https://docs.grok.com/x-subscription/usage-limits) |
@@ -28,7 +28,7 @@ Codex and Claude Code five-hour and weekly meters are on by default. Enable lega
 
 | Plan or question | What to expect |
 |---|---|
-| Legacy Cursor | Separate monthly Cursor Models and, when included and reported, Other Models meters. [Legacy Cursor plans](https://prod.cursor.com/docs/account/pricing/legacy-cursor-plans) |
+| Legacy Cursor | One switch and one row. The first-party and other-model meters each reset monthly and remain separate; an unreported meter is shown as “—”. Hover for labels and the reset time. [Legacy Cursor plans](https://docs.grok.com/build/agents-window/account/pricing/legacy-cursor-plans) |
 | Legacy SuperGrok and Grok Bot | SuperGrok's weekly pool covers Grok products. The legacy Bot meter stays separate even when a linked SuperGrok subscription grants Bot access; those grants do not stack. [SuperGrok weekly limits](https://grok.com/help/usage-and-limits/how-do-supergroks-weekly-usage-limits-work) · [Bot billing](https://grok.com/help/grok-bot/plans) |
 | The X Subscription | One shared weekly pool for eligible first-party use. Prepaid credit for paid usage is separate. App names and CLI versions do not identify your billing plan. [X Subscription usage rules](https://docs.grok.com/x-subscription/usage-limits) |
 | A row is missing or blank | Legacy switches reset once on upgrade and can be enabled again for eligible plans. Hover over a blank row for its status. Missing values are not shown as 0% or 100%. The published v0.3.22 ZIP may still show legacy rows; you can turn them off. |

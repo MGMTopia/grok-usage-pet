@@ -8,6 +8,7 @@ SETTINGS_SCHEMA = 3
 SESSION_LAYOUT_KEYS = ("pinned", "expanded")
 QUOTA_MODULE_ID = "quota"
 QUOTA_SOURCE_IDS = ("sg", "bot", "cm", "om", "cx", "cl")
+CURSOR_MODEL_ROWS = ("cm", "om")
 LEGACY_QUOTA_SOURCE_IDS = ("sg", "bot", "cm", "om")
 DEFAULT_QUOTA_ENABLED = {key: key not in LEGACY_QUOTA_SOURCE_IDS for key in QUOTA_SOURCE_IDS}
 CLOCK_MODULE_ID = "clock"
@@ -28,6 +29,10 @@ def normalize_enabled(raw: object) -> dict[str, bool]:
     for key in QUOTA_SOURCE_IDS:
         if key in raw:
             enabled[key] = bool(raw[key])
+    # The settings switch covers both model meters. Preserve any earlier
+    # Cursor opt-in when loading settings written with separate switches.
+    cursor_enabled = any(enabled[key] for key in CURSOR_MODEL_ROWS)
+    enabled.update(dict.fromkeys(CURSOR_MODEL_ROWS, cursor_enabled))
     if "cx" not in raw and ("cx5" in raw or "cxw" in raw):
         enabled["cx"] = bool(raw.get("cx5", True)) or bool(raw.get("cxw", True))
     return enabled

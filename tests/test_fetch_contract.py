@@ -121,7 +121,7 @@ class SnapshotContractTests(unittest.TestCase):
             snap = fu.snapshot()
         app = pet.UsagePet.__new__(pet.UsagePet)
         app.snap = snap
-        app.enabled = {"bot": False}
+        app.enabled = {"sg": True, "om": True, "bot": False}
         self.assertEqual(app.visible_rows(), ("sg", "cm", "cx", "cl"))
         pools = pet.build_pools(snap, language="en")
         self.assertEqual(pools["sg"]["remaining"], 80.0)

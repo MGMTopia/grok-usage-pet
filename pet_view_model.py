@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from pet_settings import CURSOR_MODEL_ROWS, normalize_enabled
 from usage_model import LEGACY_QUOTA_UNRECOGNIZED, SHARED_QUOTA_UNVERIFIED, SOURCE_UNAVAILABLE, as_float
 
 QUOTA_ROWS_BY_PROVIDER = {"grok": ("sg",), "cursor": ("bot", "cm", "om")}
@@ -12,7 +13,7 @@ QUOTA_FAQ_URL = "https://github.com/MGMTopia/grok-usage-pet/blob/main/docs/QUOTA
 POOL_META = {
     "sg": {"title": "SuperGrok", "tag": "周", "period": "周额度", "cover": "Chat / Build / Imagine 共用"},
     "bot": {"title": "Grok Bot", "tag": "周", "period": "周额度", "cover": "旧版 Bot 独立计量，关联权益不叠加"},
-    "cm": {"title": "Cursor 模型", "tag": "月", "period": "月额度", "cover": "Composer / Cursor 内置"},
+    "cm": {"title": "Cursor", "tag": "月", "period": "月额度", "cover": "自有模型和其他模型分别计量"},
     "om": {"title": "其他模型", "tag": "月", "period": "月额度", "cover": "GPT / Claude 等"},
     "cx": {"title": "Codex", "tag": "5h+周", "period": "5小时 + 周额度", "cover": "5小时同其它条 · 周额度略深"},
     "cl": {"title": "Claude", "tag": "5h+周", "period": "5小时 + 周额度", "cover": "Claude Code 订阅 · 5小时同色 · 周额度略深"},
@@ -93,7 +94,13 @@ def format_pool_pct(pool: dict) -> str:
     if layers:
         if all(layer.get("remaining") is None for layer in layers):
             return "…"
-        value = "  ".join(format_remaining_pct(layer.get("remaining")) for layer in layers)
+        if pool.get("split_meters"):
+            value = " / ".join(
+                format_remaining_pct(layer["remaining"]) if layer.get("remaining") is not None else "—"
+                for layer in layers
+            )
+        else:
+            value = "  ".join(format_remaining_pct(layer.get("remaining")) for layer in layers)
     else:
         value = format_remaining_pct(pool.get("remaining"))
     return f"~{value}" if pool.get("cached") and value != "…" else value
@@ -183,10 +190,16 @@ def pool_tip_lines(pool: dict, *, fetching: bool = False, language: str = "zh-CN
             lines.append(format_pool_pct(pool))
             for layer in layers:
                 rem = layer.get("remaining")
-                lines.append(f"{layer['label']}  {format_remaining_pct(rem)}")
-                if rem is None:
+                value = "—" if rem is None and pool.get("split_meters") else format_remaining_pct(rem)
+                lines.append(f"{layer['label']}  {value}")
+                if rem is None or pool.get("split_meters"):
                     continue
                 when, left = format_reset(layer.get("reset"), language=language)
+                lines.append(when)
+                if left:
+                    lines.append(left)
+            if pool.get("split_meters"):
+                when, left = format_reset(pool.get("reset"), language=language)
                 lines.append(when)
                 if left:
                     lines.append(left)
@@ -204,6 +217,7 @@ def pool_tip_lines(pool: dict, *, fetching: bool = False, language: str = "zh-CN
 
 
 def visible_quota_rows(keys, enabled: dict, snap: dict | None) -> tuple[str, ...]:
+    enabled = normalize_enabled(enabled)
     sources = (snap or {}).get("sources") or {}
     shared = {
         key for provider, rows in QUOTA_ROWS_BY_PROVIDER.items()
@@ -213,7 +227,7 @@ def visible_quota_rows(keys, enabled: dict, snap: dict | None) -> tuple[str, ...
     shown = []
     shared_shown = False
     for key in keys:
-        if not enabled.get(key, True):
+        if key == CURSOR_MODEL_ROWS[1] or not enabled.get(key, False):
             continue
         if key in shared:
             if shared_shown:
@@ -228,7 +242,7 @@ def build_pools(snap: dict | None, *, language: str = "zh-CN", cached: bool = Fa
     meta = POOL_META if not english else {
         "sg": {"title": "SuperGrok", "tag": "Weekly", "period": "Weekly allowance", "cover": "Shared by Chat / Build / Imagine"},
         "bot": {"title": "Grok Bot", "tag": "Weekly", "period": "Weekly allowance", "cover": "Legacy Bot meter; linked allowances do not stack"},
-        "cm": {"title": "Cursor models", "tag": "Monthly", "period": "Monthly allowance", "cover": "Composer / built-in Cursor models"},
+        "cm": {"title": "Cursor", "tag": "Monthly", "period": "Monthly allowance", "cover": "Separate meters for first-party and other models"},
         "om": {"title": "Other models", "tag": "Monthly", "period": "Monthly allowance", "cover": "GPT / Claude and others"},
         "cx": {"title": "Codex", "tag": "5h + weekly", "period": "5-hour + weekly allowance", "cover": "5-hour window plus weekly allowance"},
         "cl": {"title": "Claude", "tag": "5h + weekly", "period": "5-hour + weekly allowance", "cover": "Claude Code subscription, 5-hour plus weekly"},
@@ -259,9 +273,14 @@ def build_pools(snap: dict | None, *, language: str = "zh-CN", cached: bool = Fa
             "title": meta["cm"]["title"],
             "tag": meta["cm"]["tag"],
             "period": meta["cm"]["period"],
-            "remaining": (monthly.get("cursor_models") or {}).get("remaining_percent"),
+            "remaining": None,
             "reset": monthly.get("billing_cycle_end"),
-            "extra": [line for line in (meta["cm"]["cover"], *cursor_extra(monthly, "cursor_models", language=language)) if line],
+            "layers": [
+                _window_layer(monthly, "cursor_models", label="First-party models" if english else "自有模型", tone="light"),
+                _window_layer(monthly, "other_models", label="Other models" if english else "其他模型", tone="dark"),
+            ],
+            "split_meters": True,
+            "extra": [meta["cm"]["cover"], *cursor_extra(monthly, "other_models", language=language)],
         },
         "om": {
             "title": meta["om"]["title"],
@@ -333,10 +352,10 @@ def build_pools(snap: dict | None, *, language: str = "zh-CN", cached: bool = Fa
             pool = pools[key]
             pool.update(
                 title=title or pool["title"], tag="", period="",
-                remaining=None, reset=None, extra=[hint], cached=False,
+                remaining=None, reset=None, extra=[hint], cached=False, layers=[],
                 value_text="Unavailable" if english else "暂不可用",
             )
-    for key in ("cx", "cl"):
+    for key in ("cm", "cx", "cl"):
         values = pool_remainings(pools[key])
         pools[key]["remaining"] = min(values) if values else None
     return pools

@@ -37,6 +37,7 @@ from localization import LANGUAGE_NAMES, SUPPORTED_LANGUAGES, normalize_language
 from app_version import APP_DISPLAY_NAME, APP_VERSION, INSTALL_MARKER_NAME, INSTALL_MARKER_VALUE
 from snapshot_store import write_text_atomic
 from pet_settings import (
+    CURSOR_MODEL_ROWS,
     DEFAULT_QUOTA_ENABLED,
     LEGACY_QUOTA_SOURCE_IDS,
     SESSION_LAYOUT_KEYS,
@@ -3198,16 +3199,19 @@ class UsagePet:
         def add_switch(parent: tk.Frame, text: str, var: tk.BooleanVar, command) -> None:
             row = tk.Frame(parent, bg=card_bg)
             row.pack(fill="x", pady=5)
-            tk.Label(
+            cv = tk.Canvas(row, width=46, height=26, bg=card_bg, highlightthickness=0, bd=0)
+            cv.pack(side="right", padx=(8, 0))
+            label = tk.Label(
                 row,
                 text=text,
                 bg=card_bg,
                 fg=ui["settings_text"],
                 font=ui["font_ui"],
                 anchor="w",
-            ).pack(side="left", fill="x", expand=True)
-            cv = tk.Canvas(row, width=46, height=26, bg=card_bg, highlightthickness=0, bd=0)
-            cv.pack(side="right")
+                justify="left",
+            )
+            label.pack(side="left", fill="x", expand=True)
+            row.bind("<Configure>", lambda event: label.configure(wraplength=max(1, event.width - 58)))
 
             def paint(_var=var, _cv=cv) -> None:
                 _cv.delete("all")
@@ -3312,11 +3316,13 @@ class UsagePet:
                 add_switch(parent, f"{meta['title']}{suffix}  {meta['tag']}", var, lambda k=key: self._on_toggle(k))
 
         quota_switches(card(), (key for key in BUBBLE_ROWS if key not in LEGACY_QUOTA_SOURCE_IDS))
-        hint(_t("quota.legacy_hint", "仅仍在使用旧套餐时开启以下项目。桌宠无法读取 The X Subscription 的共享周额度，请到 Grok 官方用量页查看。"))
+        hint(_t("quota.legacy_hint", "以下开关仅适用于旧套餐。旧 Cursor 的两种模型各有月额度，由一个开关控制。"))
         legacy_card = card()
-        add_action(legacy_card, _t("quota.open_grok_usage", "打开 Grok 官方用量页"), lambda: self._open_url(GROK_USAGE_URL))
-        quota_switches(legacy_card, LEGACY_QUOTA_SOURCE_IDS, legacy=True)
-        add_action(legacy_card, _t("quota.open_faq", "额度帮助与支持范围"), lambda: self._open_url(QUOTA_FAQ_URL))
+        quota_switches(legacy_card, (key for key in LEGACY_QUOTA_SOURCE_IDS if key != CURSOR_MODEL_ROWS[1]), legacy=True)
+        hint(_t("quota.x_unsupported", "The X Subscription 的共享周额度暂不支持自动查询。"))
+        quota_help = card()
+        add_action(quota_help, _t("quota.open_grok_usage", "打开 Grok 官方用量页"), lambda: self._open_url(GROK_USAGE_URL))
+        add_action(quota_help, _t("quota.open_faq", "额度帮助与支持范围"), lambda: self._open_url(QUOTA_FAQ_URL))
         quota_mod = self._modules.get("quota")
         perm = quota_mod.spec.permission_hint() if quota_mod is not None else ""
         permission = f" {perm}。" if lang == "zh-CN" and perm else " " + _t("quota.permission", "")
@@ -3539,13 +3545,15 @@ class UsagePet:
         if var is None:
             return
         self._note_activity()
-        self.enabled[key] = bool(var.get())
+        enabled = bool(var.get())
+        keys = CURSOR_MODEL_ROWS if key == CURSOR_MODEL_ROWS[0] else (key,)
+        self.enabled.update(dict.fromkeys(keys, enabled))
         self.info_panel = self.active_panel() or "quota"
         self.persist()
         self._rebuild_menu()
         self._apply_layout()
         self.draw()
-        if self.enabled[key]:
+        if enabled:
             self.refresh_now()
 
     def _on_toggle_clock(self, key: str) -> None:
@@ -4412,6 +4420,7 @@ class UsagePet:
                     12,
                     pool["remaining"],
                     layers=pool.get("layers"),
+                    split_meters=pool.get("split_meters", False),
                 )
 
     def _draw_bow(self, x: float, y: float) -> None:
@@ -4578,10 +4587,20 @@ class UsagePet:
         else:
             self.canvas.create_rectangle(x, y, x2, y + h, fill=fill, outline="")
 
-    def _bar(self, x: int, y: int, w: int, h: int, remaining, layers=None) -> None:
+    def _bar(self, x: int, y: int, w: int, h: int, remaining, layers=None, *, split_meters: bool = False) -> None:
         c = self.canvas
         ui = style()
-        cute = style().get("bar_style") != "square"
+        cute = ui.get("bar_style") != "square"
+        if split_meters and layers:
+            height = (h - 2) // 2
+            for index, layer in enumerate(layers):
+                top = y + index * (height + 2)
+                self._fill_bar(x, top, w, height, 100, ui["bar_track"], cute)
+                value = layer.get("remaining")
+                if value is not None:
+                    fill = remaining_bar_fill(value, ui, tone=layer["tone"])
+                    self._fill_bar(x, top, w, height, value, fill, cute)
+            return
         if cute:
             canvas_round_rect(c, x, y, x + w, y + h, h / 2, fill=ui["bar_track"], outline="")
         else:

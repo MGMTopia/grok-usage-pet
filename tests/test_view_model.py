@@ -12,13 +12,14 @@ from pet_view_model import (
     pool_remainings,
     pool_tip_lines,
     remaining_bar_level,
+    visible_quota_rows,
 )
 
 
 class PetViewModelTests(unittest.TestCase):
     def test_english_pool_copy_is_complete(self) -> None:
         pools = build_pools({}, language="en")
-        self.assertEqual(pools["cm"]["title"], "Cursor models")
+        self.assertEqual(pools["cm"]["title"], "Cursor")
         self.assertEqual(pools["cx"]["layers"][0]["label"], "5 hours")
         self.assertIn("Fetching…", pool_tip_lines(pools["sg"], fetching=True, language="en"))
         visible_copy = " ".join(
@@ -27,6 +28,26 @@ class PetViewModelTests(unittest.TestCase):
             for field in ("title", "tag", "period")
         )
         self.assertIsNone(re.search(r"[\u3400-\u9fff]", visible_copy))
+
+    def test_legacy_cursor_is_one_monthly_row_with_two_independent_meters(self) -> None:
+        monthly = {
+            "billing_cycle_end": "2030-01-02T00:00:00Z",
+            "cursor_models": {"remaining_percent": 74},
+            "other_models": {"remaining_percent": 22},
+        }
+        snap = {"cursor": {"cursor_monthly": monthly}}
+        rows = visible_quota_rows(("sg", "bot", "cm", "om", "cx", "cl"), {"om": True}, snap)
+        self.assertEqual(rows, ("cm", "cx", "cl"))
+        pool = build_pools(snap)["cm"]
+        self.assertEqual(pool["tag"], "月")
+        self.assertEqual(format_pool_pct(pool), "74% / 22%")
+        self.assertEqual(pool_remainings(pool), [74, 22])
+        tip = pool_tip_lines(pool)
+        self.assertIn("自有模型  74%", tip)
+        self.assertIn("其他模型  22%", tip)
+        self.assertEqual(sum(line.startswith("重置 ") for line in tip), 1)
+        monthly.pop("other_models")
+        self.assertEqual(format_pool_pct(build_pools(snap)["cm"]), "74% / —")
 
     def test_build_pools_handles_empty_snapshot(self) -> None:
         pools = build_pools(None)
