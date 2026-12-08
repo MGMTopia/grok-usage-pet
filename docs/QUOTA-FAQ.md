@@ -8,6 +8,8 @@
 
 | 我用的是什么套餐？ | 桌宠该显示什么？ |
 |---|---|
+| 用 ChatGPT 套餐登录 Codex | 通过 `codex login` 登录后，显示服务提供的 5 小时和周额度。纯 API Key 登录没有可显示的订阅额度。 |
+| 用 Claude 订阅登录 Claude Code | 在 Claude Code 中使用 `/login` 登录后，显示服务提供的 5 小时和周额度。纯 API Key、Bedrock、Vertex 或 Foundry 没有可显示的订阅额度。 |
 | 尚未迁移的旧 Cursor | 一个 Cursor 开关和一行双层月额度，左边是自有模型，右边是其他模型；悬停可看名称和重置时间。两项独立计量，缺少其他模型读数时显示「—」。 [旧 Cursor 套餐](https://docs.grok.com/build/agents-window/account/pricing/legacy-cursor-plans) |
 | 尚未迁移的旧 SuperGrok | Grok 产品共用的周额度。旧 Grok Bot 即使通过 SuperGrok 获得权益，也按 Bot 自己的表计显示。 [SuperGrok 周额度](https://grok.com/help/usage-and-limits/how-do-supergroks-weekly-usage-limits-work) · [Grok Bot FAQ](https://docs.grok.com/grok-bot/faq) |
 | 旧 Grok Bot 权益 | Bot 的独立周表计。关联 SuperGrok 或 X Premium+ 不会叠加权益；额外的按量费用也不计入这条剩余额度。 [Grok Bot 计费说明](https://grok.com/help/grok-bot/plans) |
@@ -28,6 +30,8 @@ Codex and Claude Code five-hour and weekly meters are on by default. Enable lega
 
 | Plan or question | What to expect |
 |---|---|
+| Codex signed in with a ChatGPT plan | Use `codex login`. The pet shows five-hour and weekly subscription quota when reported. API-key sign-in does not provide those readings. |
+| Claude Code signed in with a Claude subscription | Use `/login` inside Claude Code. The pet shows five-hour and weekly quota when reported. API keys, Bedrock, Vertex and Foundry do not provide subscription readings in the pet. |
 | Legacy Cursor | One switch and one row. The first-party and other-model meters each reset monthly and remain separate; an unreported meter is shown as “—”. Hover for labels and the reset time. [Legacy Cursor plans](https://docs.grok.com/build/agents-window/account/pricing/legacy-cursor-plans) |
 | Legacy SuperGrok and Grok Bot | SuperGrok's weekly pool covers Grok products. The legacy Bot meter stays separate even when a linked SuperGrok subscription grants Bot access; those grants do not stack. [SuperGrok weekly limits](https://grok.com/help/usage-and-limits/how-do-supergroks-weekly-usage-limits-work) · [Bot billing](https://grok.com/help/grok-bot/plans) |
 | The X Subscription | One shared weekly pool for eligible first-party use. Prepaid credit for paid usage is separate. App names and CLI versions do not identify your billing plan. [X Subscription usage rules](https://docs.grok.com/x-subscription/usage-limits) |
