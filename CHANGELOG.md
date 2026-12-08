@@ -8,6 +8,8 @@ Start with Codex and Claude Code quota. Legacy Grok and Cursor meters are opt-in
 
 **The X Subscription shared weekly quota is not supported.** Use the [official Grok usage page](https://grok.com/dashboard/usage). 新统一套餐用户请查看官方用量页，桌宠暂不读取共享周额度。
 
+- Update the bundled Pillow to 13.0.0 to resolve the image-processing
+  security advisories affecting 12.3.0.
 - Give legacy Cursor one monthly quota switch and use the shared two-layer
   bar for the first-party and other-model meters. Keep the X Subscription help separate
   from the legacy switches and prevent long labels from squeezing the switches.

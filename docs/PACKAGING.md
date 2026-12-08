@@ -1,6 +1,6 @@
 # Packaging and releases
 
-The verified Windows toolchain is Python 3.12, Pillow 12.3.0, PyInstaller
+The verified Windows toolchain is Python 3.12, Pillow 13.0.0, PyInstaller
 6.22.2, and pyinstaller-hooks-contrib 2026.7.
 
 ## Build locally

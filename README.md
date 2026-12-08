@@ -104,7 +104,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\run-tests.ps1
 
 ## Build the Windows release
 
-The verified toolchain is Python 3.12, Pillow 12.3.0, PyInstaller 6.22.2, and pyinstaller-hooks-contrib 2026.7. Most people should use the Release zip above instead of compiling.
+The verified toolchain is Python 3.12, Pillow 13.0.0, PyInstaller 6.22.2, and pyinstaller-hooks-contrib 2026.7. Most people should use the Release zip above instead of compiling.
 
 ```powershell
 python -m pip install --require-hashes -r requirements-build.lock
