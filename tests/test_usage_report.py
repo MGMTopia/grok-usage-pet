@@ -79,9 +79,10 @@ class UsageReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "usage.html"
             write_report(path, (priced, unknown, cursor), theme(pet.style()), "en", 0, True,
-                         cursor_capture=True)
+                         cursor_capture=True, cursor_spend=(("2020-01-02", (12500000000, 1, 1)),))
             static_html = path.read_text(encoding="utf-8").partition('<script id="data"')[0]
         self.assertIn('id="grok-cost-total">USD 0.0000123456', static_html)
         self.assertIn('id="grok-cost-missing">1', static_html)
         self.assertIn("2020-01-02", static_html)
+        self.assertIn('id="cursor-cost-total">USD 1.25', static_html)
         self.assertIn("1 turns recorded, no dollar amount", static_html)

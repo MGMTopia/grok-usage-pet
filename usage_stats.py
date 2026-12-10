@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 
+import cursor_spend
 from info_modules import ModulePermission, ModuleRefreshResult, ModuleSpec
 from token_ledger import ScanResult, TokenLedger, UsageRow
 from ui_tokens import Theme
@@ -42,11 +43,14 @@ class UsageView:
     has_data: bool
     scan: ScanResult
     spend: tuple[int | None, int, int] = (None, 0, 0)
+    cursor_cost: int | None = None
+    cursor_imported: bool = False
 
 
 def summarize(rows: tuple[UsageRow, ...], earliest: int | None, scan: ScanResult, day_start: int,
               *, now: datetime | None = None, zone: tzinfo | None = None,
-              spend: tuple[int | None, int, int] = (None, 0, 0)) -> UsageView:
+              spend: tuple[int | None, int, int] = (None, 0, 0),
+              cursor_cost: int | None = None, cursor_imported: bool = False) -> UsageView:
     now = (now or datetime.now(UTC)).astimezone(zone)
     today = (now - timedelta(hours=day_start)).date()
     yesterday = today - timedelta(days=1)
@@ -69,7 +73,7 @@ def summarize(rows: tuple[UsageRow, ...], earliest: int | None, scan: ScanResult
     week = tuple((day, days.get(day, 0)) for day in (today - timedelta(days=n) for n in range(6, -1, -1)))
     return UsageView(days[today], previous, sum(values[2] for values in sources.values()), week,
                      tuple((source, tuple(values)) for source, values in sorted(sources.items())),
-                     earliest is not None, scan, spend)
+                     earliest is not None, scan, spend, cursor_cost, cursor_imported)
 
 
 class UsageStatsModule:
@@ -103,8 +107,10 @@ class UsageStatsModule:
         if self._stop.is_set():
             return ModuleRefreshResult(ok=True)
         start = int(datetime.now(UTC).timestamp() // 60) - 9 * 24 * 60
+        cursor = cursor_spend.load_spend(self.data_dir / cursor_spend.SNAPSHOT)
+        cursor_cost = sum(ticks for _, (ticks, _, _) in cursor) if any(priced for _, (_, priced, _) in cursor) else None
         view = summarize(self.ledger.rows(start), self.ledger.earliest_minute(), scan, day_start,
-                         spend=self.ledger.spend_summary())
+                         spend=self.ledger.spend_summary(), cursor_cost=cursor_cost, cursor_imported=bool(cursor))
         return ModuleRefreshResult(ok=True, snapshot={"view": view})
 
     def request(self, day_start: int) -> bool:
@@ -119,6 +125,13 @@ class UsageStatsModule:
 
         return self._start("csv", export)
 
+    def request_cursor_import(self, path: Path) -> bool:
+        def import_usage():
+            cursor_spend.import_export(path, self.data_dir / cursor_spend.SNAPSHOT)
+            return ModuleRefreshResult(ok=True)
+
+        return self._start("cursor-import", import_usage)
+
     def request_report(self, day_start: int, hide_projects: bool, skin: Theme, language: str, icon: Path,
                        *, cursor_capture: bool = False) -> bool:
         def render():
@@ -129,7 +142,8 @@ class UsageStatsModule:
             if not self._stop.is_set():
                 path = self.data_dir / REPORT
                 write_report(path, rows, skin, language, day_start, hide_projects, icon=icon,
-                             scanning=result.snapshot["view"].scan.pending, cursor_capture=cursor_capture)
+                             scanning=result.snapshot["view"].scan.pending, cursor_capture=cursor_capture,
+                             cursor_spend=cursor_spend.load_spend(self.data_dir / cursor_spend.SNAPSHOT))
                 result.snapshot["report"] = path
             return result
 
@@ -159,5 +173,6 @@ class UsageStatsModule:
         if self.busy:
             raise RuntimeError("Usage operation still running")
         (self.data_dir / REPORT).unlink(missing_ok=True)
+        (self.data_dir / cursor_spend.SNAPSHOT).unlink(missing_ok=True)
         for suffix in ("", "-journal", "-wal", "-shm"):
             (self.data_dir / (DATABASE + suffix)).unlink(missing_ok=True)

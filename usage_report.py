@@ -292,7 +292,8 @@ def _picture(icon: Path | None) -> str:
 
 def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: str, day_start: int,
                  hide_projects: bool, *, icon: Path | None = None, scanning: bool = False,
-                 cursor_capture: bool = False) -> None:
+                 cursor_capture: bool = False,
+                 cursor_spend: tuple[tuple[str, tuple[int, int, int]], ...] = ()) -> None:
     language = normalize_language(language)
 
     def label(key, zh, **values):
@@ -324,6 +325,22 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
     else:
         cursor_status = tr(language, "usage.cursor_spend_off", "Cursor · 本地采集未开启")
 
+    cursor_report = ""
+    if cursor_spend:
+        cursor_cost = (
+            sum(ticks for _, (ticks, _, _) in cursor_spend)
+            if any(priced for _, (_, priced, _) in cursor_spend) else None
+        )
+        cursor_rows = "".join(
+            f"<tr><td>{html.escape(day)}</td><td>{format_cost(ticks if priced else None)}</td>"
+            f"<td>{priced}</td><td>{missing}</td></tr>"
+            for day, (ticks, priced, missing) in reversed(cursor_spend)
+        )
+        cursor_report = f'''<p>{esc("cursor_csv_total", "Cursor 导出文件 Cost 列合计")} <strong id="cursor-cost-total">{format_cost(cursor_cost)}</strong></p>
+<p>{esc("cursor_csv_scope", "仅覆盖最近导入的文件。按 UTC 分日，Cost 列金额依 Cursor 的统计口径。")}</p>
+<table><thead><tr><th scope="col">{esc("date", "日期")}</th><th scope="col">USD</th>
+<th scope="col">{esc("grok_cost_priced", "有金额的轮次")}</th>
+<th scope="col">{esc("grok_cost_missing", "缺少金额的轮次")}</th></tr></thead><tbody>{cursor_rows}</tbody></table>'''
     data["labels"] = {
         "input": label("input", "未命中输入"), "cache_write": label("cache_write", "缓存写入"),
         "cache_read": label("cache_read", "缓存读取"), "output": label("output", "输出"),
@@ -375,7 +392,8 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 <section>
 <h2>{esc("cursor_spend_heading", "Cursor 本机用量")}</h2>
 <p id="cursor-spend-status">{html.escape(cursor_status)}</p>
-<p>{esc("cursor_spend_hint", "桌面 Hook 提供 Token 数量。金额需要独立数据来源。")}</p>
+<p>{esc("cursor_spend_hint", "桌面 Hook 只提供 Token 数量。可在设置中导入 Cursor 用量 CSV 查看金额。")}</p>
+{cursor_report}
 </section>
 <section aria-label="{esc("overview", "用量概览")}">
 <div class="totals">{summary}</div>

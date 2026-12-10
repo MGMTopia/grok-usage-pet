@@ -3409,6 +3409,8 @@ class UsagePet:
         cursor_capture = tk.BooleanVar(value=self.usage_state.get("cursor_capture", False))
         add_switch(inner, _t("usage.cursor_capture", "记录今后的 Cursor 桌面用量"), cursor_capture,
                    lambda: self._set_cursor_usage_hook(cursor_capture), keyboard=True)
+        add_action(inner, _t("usage.cursor_import", "导入 Cursor 用量 CSV…"), self._import_cursor_usage)
+        hint(_t("usage.cursor_import_hint", "读取 Cursor 导出的 Cost 列。新文件替换上次导入。"))
         hint(_t("usage.permission", "读取 Claude Code、Codex 和 Grok Build 的本机记录。Cursor 桌面采集可单独启用。"))
         inner = card()
         tk.Label(inner, text=_t("usage.day_start", "一天从几点开始"), bg=card_bg,
@@ -4103,6 +4105,24 @@ class UsagePet:
                 paint()
         self._set_usage_option("cursor_capture", capture)
 
+    def _import_cursor_usage(self) -> None:
+        if self._preview_mode or self._usage_clearing:
+            return
+        lang = self.language
+        path = filedialog.askopenfilename(parent=self._settings or self.root,
+                                          title=tr(lang, "usage.cursor_import", "导入 Cursor 用量 CSV…"),
+                                          filetypes=[("CSV", "*.csv")])
+        if not path:
+            return
+        if not self._usage.request_cursor_import(Path(path)):
+            self._toast(tr(lang, "usage.cursor_import_busy", "本地用量正在刷新，请稍后重试。"))
+            return
+        if not self.usage_state["enabled"]:
+            self._set_usage_option("enabled", True)
+            self._usage_enabled_var.set(True)
+            for paint in self._settings_paints:
+                paint()
+
     def _confirm_clear_usage(self) -> None:
         lang = self.language
         if self._usage_clearing or not messagebox.askyesno(
@@ -4239,6 +4259,14 @@ class UsagePet:
                 job, result = self._usage.results.get_nowait()
             except queue.Empty:
                 break
+            if job == "cursor-import":
+                if not self._usage_clearing:
+                    key, message = ("usage.cursor_imported", "Cursor 用量已导入。") if result.ok else (
+                        "usage.cursor_import_failed", "无法导入，请选择 Cursor 用量页导出的 CSV。")
+                    self._toast(tr(self.language, key, message))
+                    if result.ok:
+                        self._refresh_usage()
+                continue
             if job == "csv":
                 if not self._usage_clearing:
                     key, message = ("usage.csv_saved", "CSV 已保存。") if result.ok else (
@@ -4757,7 +4785,12 @@ class UsagePet:
                   amount=local_usage_sources.format_cost(grok, compact=True))
         if missing:
             cost += " · " + tr(lang, "usage.grok_spend_partial", "{count} 轮无金额", count=missing)
-        if cursor:
+        if view is not None and view.cursor_cost is not None:
+            cursor_status = tr(lang, "usage.cursor_csv_spend", "Cursor CSV · {amount}",
+                               amount=local_usage_sources.format_cost(view.cursor_cost, compact=True))
+        elif view is not None and view.cursor_imported:
+            cursor_status = tr(lang, "usage.cursor_csv_empty", "Cursor CSV · 文件中无金额")
+        elif cursor:
             cursor_status = tr(lang, "usage.cursor_spend_tokens", "Cursor · 已记录 {count} 轮，未提供金额", count=cursor)
         elif self.usage_state.get("cursor_capture"):
             cursor_status = tr(lang, "usage.cursor_spend_wait", "Cursor · 等待桌面 Agent 完成一轮")
