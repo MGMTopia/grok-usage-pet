@@ -1979,7 +1979,7 @@ class UsagePet:
         self.root = tk.Tk()
         print("Tk created", flush=True)
         pick_ui_fonts(self.root)
-        self.root.title(f"{APP_DISPLAY_NAME} v{APP_VERSION} · {tr(self.language, 'usage.spend_preview', 'v0.4.2 费用估算开发预览')}")
+        self.root.title(f"{APP_DISPLAY_NAME} v{APP_VERSION}")
         self._apply_app_icon(self.root)
         self.root.withdraw()
         self.root.overrideredirect(True)

@@ -78,7 +78,6 @@ _EN = {
     "usage.estimate_help": "Uses local tokens and public API rates. Your invoice determines actual subscription charges.",
     "usage.estimate_today": "Today’s API estimate (not billed) · {amount}",
     "usage.estimate_partial": "partial",
-    "usage.spend_preview": "v0.4.2 cost estimate preview",
     "usage.grok_spend": "Grok Build history · {amount}",
     "usage.grok_spend_partial": "{count} turns missing an amount",
     "usage.cursor_import": "Import Cursor usage CSV…",

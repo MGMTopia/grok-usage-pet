@@ -100,7 +100,11 @@ code, or full project paths. The self-contained `report/usage.html` is generated
 when requested and can include local model and project names. Enable **Hide
 project names** before generating a report for others. **Clear token usage
 data** removes the ledger and the report and pauses collection. Uninstall also
-removes both files.
+removes those files.
+
+Cursor CSV import reads the file the user selects and stores only daily USD aggregates
+and counts in `cursor-spend.json`. Clear token usage and uninstall also remove that
+snapshot. The optional API cost estimate reads the bundled rate table locally.
 
 CSV exports contain the selected local daily totals. The project-name setting
 also applies to CSV. Text fields that could otherwise start a formula are

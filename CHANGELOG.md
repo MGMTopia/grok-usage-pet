@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.2 — 2026-12-11
+
 - Optionally estimate API-equivalent token costs offline. The usage panel shows today's estimate, the report flags unpriced models, and CSV adds an estimate column.
 - Show local Grok Build cost history and support manually importing Cursor Usage cost CSVs without making a network request.
 
