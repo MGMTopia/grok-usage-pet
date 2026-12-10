@@ -37,6 +37,7 @@ import clock_module
 import ui_kit
 import ui_tokens
 import usage_budget
+import usage_pricing
 import usage_stats
 from token_ledger import usage_day
 from localization import LANGUAGE_NAMES, SUPPORTED_LANGUAGES, normalize_language, tr
@@ -1978,7 +1979,7 @@ class UsagePet:
         self.root = tk.Tk()
         print("Tk created", flush=True)
         pick_ui_fonts(self.root)
-        self.root.title(f"{APP_DISPLAY_NAME} v{APP_VERSION} · {tr(self.language, 'usage.spend_preview', '本地花费预览')}")
+        self.root.title(f"{APP_DISPLAY_NAME} v{APP_VERSION} · {tr(self.language, 'usage.spend_preview', 'v0.4.2 费用估算开发预览')}")
         self._apply_app_icon(self.root)
         self.root.withdraw()
         self.root.overrideredirect(True)
@@ -2163,7 +2164,7 @@ class UsagePet:
                 tabs=tabs,
             ) + extra
         elif panel == "usage":
-            bubble_h = ui["bubble_top"] + (clock_module.PANEL_TAB_H if tabs else 0) + 246 + extra
+            bubble_h = ui["bubble_top"] + (clock_module.PANEL_TAB_H if tabs else 0) + 246 + 20 * int(self.usage_state.get("estimate_cost", False)) + extra
         else:
             rows = self.visible_rows()
             tab_h = clock_module.PANEL_TAB_H if tabs else 0
@@ -3413,6 +3414,9 @@ class UsagePet:
         hint(_t("usage.cursor_import_hint", "读取 Cursor 导出的 Cost 列。新文件替换上次导入。"))
         hint(_t("usage.permission", "读取 Claude Code、Codex 和 Grok Build 的本机记录。Cursor 桌面采集可单独启用。"))
         inner = card()
+        estimate = tk.BooleanVar(value=self.usage_state.get("estimate_cost", False))
+        add_switch(inner, _t("usage.estimate_cost", "显示 API 等价费用估算"), estimate,
+                   lambda: self._set_usage_estimate(estimate.get()), keyboard=True)
         tk.Label(inner, text=_t("usage.day_start", "一天从几点开始"), bg=card_bg,
                  fg=ui["settings_text"], font=ui["font_ui"]).pack(anchor="w")
         choices = [(str(hour), f"{hour}:00") for hour in range(7)]
@@ -4083,6 +4087,18 @@ class UsagePet:
         self._apply_layout()
         self.draw()
 
+    def _set_usage_estimate(self, enabled: bool) -> None:
+        if self._usage_clearing:
+            return
+        if enabled:
+            messagebox.showinfo(
+                tr(self.language, "usage.estimate_cost", "显示 API 等价费用估算"),
+                tr(self.language, "usage.estimate_help",
+                   "用本地 Token 数和公开 API 单价计算。订阅实际费用以账单为准。"),
+                parent=self._settings or self.root,
+            )
+        self._set_usage_option("estimate_cost", enabled)
+
     def _set_cursor_usage_hook(self, var) -> None:
         if self._usage_clearing:
             var.set(self.usage_state.get("cursor_capture", False))
@@ -4162,11 +4178,13 @@ class UsagePet:
         if path:
             self._usage_csv_due = (Path(path), self.usage_state["day_start"],
                                    None if selected == "all" else int(selected),
-                                   self.usage_state["hide_projects"], tr(lang, "report.project", "项目"))
+                                   self.usage_state["hide_projects"], tr(lang, "report.project", "项目"),
+                                   self.usage_state.get("estimate_cost", False))
 
     def _report_options(self):
         return (self.usage_state["day_start"], self.usage_state["hide_projects"], self.skin_id,
-                self.language, self.usage_state.get("cursor_capture", False))
+                self.language, self.usage_state.get("cursor_capture", False),
+                self.usage_state.get("estimate_cost", False))
 
     def _usage_budget_button_text(self) -> str:
         limit = self.usage_state.get("budget", {}).get("limit")
@@ -4305,22 +4323,23 @@ class UsagePet:
                 self._toast(tr(self.language, "usage.cleared", "用量数据已清除。"))
             self._usage_clearing = False
         if not self._usage_clearing and not self._usage.busy and self._usage_csv_due is not None:
-            path, day_start, days, hide_projects, prefix = self._usage_csv_due
-            if self._usage.request_csv(path, day_start=day_start, days=days, hide_projects=hide_projects, prefix=prefix):
+            path, day_start, days, hide_projects, prefix, estimate = self._usage_csv_due
+            if self._usage.request_csv(path, day_start=day_start, days=days, hide_projects=hide_projects,
+                                       prefix=prefix, estimate=estimate):
                 self._usage_csv_due = None
         elif self.usage_state["enabled"] and not self._usage.busy:
             if self._usage_report_due:
                 options = self._report_options()
-                day_start, hide_projects, skin, lang, cursor_capture = options
+                day_start, hide_projects, skin, lang, cursor_capture, estimate = options
                 self._usage_requested_day = day_start
                 if self._usage.request_report(day_start, hide_projects, self._usage_theme(style()), lang,
-                                              app_icon_paths(skin)[1], cursor_capture=cursor_capture):
+                                              app_icon_paths(skin)[1], cursor_capture=cursor_capture, estimate=estimate):
                     self._usage_report_due = False
                     self._usage_report_options = options
                     self._usage_due = time.monotonic() + usage_stats.REFRESH_MS / 1000
             elif time.monotonic() >= self._usage_due:
                 self._usage_requested_day = self.usage_state["day_start"]
-                if self._usage.request(self._usage_requested_day):
+                if self._usage.request(self._usage_requested_day, estimate=self.usage_state.get("estimate_cost", False)):
                     self._usage_due = time.monotonic() + usage_stats.REFRESH_MS / 1000
         self._deliver_usage_budget()
         self.root.after(150, self._poll_usage)
@@ -4767,14 +4786,16 @@ class UsagePet:
         limit = budget.get("limit")
         day = self._usage_budget_day()
         muted = budget.get("muted_day") == day
+        show_estimate = self.usage_state.get("estimate_cost", False)
+        button_y = y + (230 if show_estimate else 210)
         if limit:
-            mute = (left, y + 210, left + 116, y + 234)
+            mute = (left, button_y, left + 116, button_y + 24)
             key = "usage:budget_mute"
             label = tr(lang, "usage.budget_unmute", "取消今日静音") if muted else tr(lang, "usage.budget_mute", "今日静音")
             ui_kit.panel_button(c, skin, mute, label, self._hover == key,
                                 getattr(self, "_press_hit", None) == key, self._usage_focus == key)
             self._panel_hits.append((key, *mute))
-        button = (right - 116, y + 210, right, y + 234)
+        button = (right - 116, button_y, right, button_y + 24)
         label = tr(lang, "usage.report_preparing", "正在生成报表…") if busy else tr(lang, "usage.report", "打开报表 ›")
         ui_kit.panel_button(c, skin, button, label, self._hover == "usage:report",
                              getattr(self, "_press_hit", None) == "usage:report", self._usage_focus == "usage:report",
@@ -4798,6 +4819,16 @@ class UsagePet:
             cursor_status = tr(lang, "usage.cursor_spend_off", "Cursor · 本地采集未开启")
         c.create_text(left, y + 150, anchor="nw", text=cost, fill=colors["text_strong"], font=skin.font("small"))
         c.create_text(left, y + 166, anchor="nw", text=cursor_status, fill=colors["text_muted"], font=skin.font("small"))
+        if show_estimate:
+            ticks, unpriced = view.estimate if view is not None else (None, ())
+            amount = local_usage_sources.format_cost(ticks, compact=True)
+            if ticks is None and unpriced:
+                amount = tr(lang, "report.estimate_unpriced", "无价格")
+            estimate_label = tr(lang, "usage.estimate_today", "今日 API 估算（非账单） · {amount}", amount=amount)
+            if ticks is not None and unpriced:
+                estimate_label += " · " + tr(lang, "usage.estimate_partial", "部分模型")
+            c.create_text(left, y + 182, anchor="nw", text=estimate_label, width=right - left,
+                          fill=colors["text_muted"], font=skin.font("small"))
         if view is None or not view.has_data:
             ui_kit.empty_state(c, skin, left, y + 16, right - left, notice)
             return
@@ -4828,7 +4859,7 @@ class UsagePet:
                           fill=colors[source], font=skin.font("body"))
             self._panel_hits.append((f"usage:source:{source}", start, line - 2, start + (right - left) // 2, line + 16))
         if notice:
-            c.create_text(left, y + 181, anchor="nw", text=notice, width=right - left,
+            c.create_text(left, button_y - 29, anchor="nw", text=notice, width=right - left,
                           fill=colors["text_muted"], font=skin.font("small"))
 
     def _draw_usage_budget_notice(self) -> None:
@@ -5205,6 +5236,8 @@ def smoke_test() -> None:
     icon_dir = skin_folder(DEFAULT_SKIN_ID)
     if not (icon_dir / "app.ico").exists() or not (icon_dir / "app.png").exists():
         raise RuntimeError("application icons are missing")
+    if usage_pricing.estimate_ticks("gpt-5.2-codex", 1, 0, 0, 0) is None:
+        raise RuntimeError("bundled model rates are missing")
     print(f"smoke test OK: v{APP_VERSION} {atlas_path} {expected}")
 
 

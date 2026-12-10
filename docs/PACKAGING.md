@@ -35,6 +35,10 @@ GrokUsagePet-v<version>-Windows-x64.zip
 GrokUsagePet-v<version>-Windows-x64.zip.sha256
 ```
 
+Before tagging a release, verify the bundled `pricing.json` against the
+official sources listed in the file. Confirm the price snapshot date and
+verify that frozen smoke tests can load the rate table.
+
 Keep credentials, quota snapshots, token ledgers, offline usage reports, CSV exports, state
 files, logs, and populated data directories out of release artifacts. The CI release workflow is the preferred
 source of public binaries. It builds with read-only repository permissions,

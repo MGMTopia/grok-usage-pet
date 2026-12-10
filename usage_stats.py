@@ -15,6 +15,7 @@ from token_ledger import ScanResult, TokenLedger, UsageRow
 from ui_tokens import Theme
 from usage_report import write_report
 from usage_csv import write_csv
+from usage_pricing import summarize_estimate
 
 DATABASE = "token_ledger.sqlite"
 REPORT = Path("report") / "usage.html"
@@ -45,12 +46,14 @@ class UsageView:
     spend: tuple[int | None, int, int] = (None, 0, 0)
     cursor_cost: int | None = None
     cursor_imported: bool = False
+    estimate: tuple[int | None, tuple[str, ...]] = (None, ())
 
 
 def summarize(rows: tuple[UsageRow, ...], earliest: int | None, scan: ScanResult, day_start: int,
               *, now: datetime | None = None, zone: tzinfo | None = None,
               spend: tuple[int | None, int, int] = (None, 0, 0),
-              cursor_cost: int | None = None, cursor_imported: bool = False) -> UsageView:
+              cursor_cost: int | None = None, cursor_imported: bool = False,
+              estimate: bool = False) -> UsageView:
     now = (now or datetime.now(UTC)).astimezone(zone)
     today = (now - timedelta(hours=day_start)).date()
     yesterday = today - timedelta(days=1)
@@ -58,11 +61,14 @@ def summarize(rows: tuple[UsageRow, ...], earliest: int | None, scan: ScanResult
     days: dict[date, int] = defaultdict(int)
     sources = defaultdict(lambda: [0, 0, 0, 0])
     previous = 0
+    today_rows = []
     for row in rows:
         wall_time = datetime.fromtimestamp(row.minute * 60, UTC).astimezone(zone)
         day = (wall_time - timedelta(hours=day_start)).date()
         days[day] += row.total
         if day == today:
+            if estimate:
+                today_rows.append(row)
             source_totals = sources[row.source]
             source_totals[0] += row.input
             source_totals[1] += row.cache_write
@@ -71,9 +77,10 @@ def summarize(rows: tuple[UsageRow, ...], earliest: int | None, scan: ScanResult
         elif day == yesterday and ((wall_time.hour - day_start) % 24, wall_time.minute) <= clock_offset:
             previous += row.total
     week = tuple((day, days.get(day, 0)) for day in (today - timedelta(days=n) for n in range(6, -1, -1)))
+    cost = summarize_estimate(today_rows) if estimate else (None, ())
     return UsageView(days[today], previous, sum(values[2] for values in sources.values()), week,
                      tuple((source, tuple(values)) for source, values in sorted(sources.items())),
-                     earliest is not None, scan, spend, cursor_cost, cursor_imported)
+                     earliest is not None, scan, spend, cursor_cost, cursor_imported, cost)
 
 
 class UsageStatsModule:
@@ -100,7 +107,8 @@ class UsageStatsModule:
     def wants_refresh(self, enabled: dict[str, bool] | None) -> bool:
         return bool(enabled and enabled.get("usage"))
 
-    def refresh(self, enabled: dict[str, bool] | None = None, *, day_start: int = 0) -> ModuleRefreshResult:
+    def refresh(self, enabled: dict[str, bool] | None = None, *, day_start: int = 0,
+                estimate: bool = False) -> ModuleRefreshResult:
         if not self.wants_refresh(enabled) or self._stop.is_set():
             return ModuleRefreshResult(ok=True)
         scan = self.ledger.scan(cancelled=self._stop.is_set)
@@ -110,17 +118,19 @@ class UsageStatsModule:
         cursor = cursor_spend.load_spend(self.data_dir / cursor_spend.SNAPSHOT)
         cursor_cost = sum(ticks for _, (ticks, _, _) in cursor) if any(priced for _, (_, priced, _) in cursor) else None
         view = summarize(self.ledger.rows(start), self.ledger.earliest_minute(), scan, day_start,
-                         spend=self.ledger.spend_summary(), cursor_cost=cursor_cost, cursor_imported=bool(cursor))
+                         spend=self.ledger.spend_summary(), cursor_cost=cursor_cost, cursor_imported=bool(cursor),
+                         estimate=estimate)
         return ModuleRefreshResult(ok=True, snapshot={"view": view})
 
-    def request(self, day_start: int) -> bool:
-        return self._start("scan", lambda: self.refresh({"usage": True}, day_start=day_start))
+    def request(self, day_start: int, *, estimate: bool = False) -> bool:
+        return self._start("scan", lambda: self.refresh({"usage": True}, day_start=day_start, estimate=estimate))
 
-    def request_csv(self, path: Path, *, day_start: int, days: int | None, hide_projects: bool, prefix: str) -> bool:
+    def request_csv(self, path: Path, *, day_start: int, days: int | None, hide_projects: bool, prefix: str,
+                    estimate: bool = False) -> bool:
         def export():
             rows = self.ledger.rows()
             if not self._stop.is_set():
-                write_csv(path, rows, day_start=day_start, days=days, hide_projects=hide_projects, prefix=prefix)
+                write_csv(path, rows, day_start=day_start, days=days, hide_projects=hide_projects, prefix=prefix, estimate=estimate)
             return ModuleRefreshResult(ok=True)
 
         return self._start("csv", export)
@@ -133,16 +143,16 @@ class UsageStatsModule:
         return self._start("cursor-import", import_usage)
 
     def request_report(self, day_start: int, hide_projects: bool, skin: Theme, language: str, icon: Path,
-                       *, cursor_capture: bool = False) -> bool:
+                       *, cursor_capture: bool = False, estimate: bool = False) -> bool:
         def render():
-            result = self.refresh({"usage": True}, day_start=day_start)
+            result = self.refresh({"usage": True}, day_start=day_start, estimate=estimate)
             if self._stop.is_set() or result.snapshot is None:
                 return result
             rows = self.ledger.rows()
             if not self._stop.is_set():
                 path = self.data_dir / REPORT
                 write_report(path, rows, skin, language, day_start, hide_projects, icon=icon,
-                             scanning=result.snapshot["view"].scan.pending, cursor_capture=cursor_capture,
+                             scanning=result.snapshot["view"].scan.pending, cursor_capture=cursor_capture, estimate=estimate,
                              cursor_spend=cursor_spend.load_spend(self.data_dir / cursor_spend.SNAPSHOT))
                 result.snapshot["report"] = path
             return result
