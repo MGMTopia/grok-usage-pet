@@ -13,6 +13,7 @@ from info_modules import ModulePermission, ModuleRefreshResult, ModuleSpec
 from token_ledger import ScanResult, TokenLedger, UsageRow, local_collectors
 from ui_tokens import Theme
 from usage_report import write_report
+from usage_csv import write_csv
 
 DATABASE = "token_ledger.sqlite"
 REPORT = Path("report") / "usage.html"
@@ -104,6 +105,15 @@ class UsageStatsModule:
 
     def request(self, day_start: int) -> bool:
         return self._start("scan", lambda: self.refresh({"usage": True}, day_start=day_start))
+
+    def request_csv(self, path: Path, *, day_start: int, days: int | None, hide_projects: bool, prefix: str) -> bool:
+        def export():
+            rows = self.ledger.rows()
+            if not self._stop.is_set():
+                write_csv(path, rows, day_start=day_start, days=days, hide_projects=hide_projects, prefix=prefix)
+            return ModuleRefreshResult(ok=True)
+
+        return self._start("csv", export)
 
     def request_report(self, day_start: int, hide_projects: bool, skin: Theme, language: str, icon: Path) -> bool:
         def render():

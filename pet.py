@@ -19,7 +19,7 @@ import time
 import tkinter as tk
 import webbrowser
 from pathlib import Path
-from tkinter import Menu, messagebox
+from tkinter import Menu, filedialog, messagebox
 from tkinter import font as tkfont
 
 if getattr(sys, "frozen", False):
@@ -1917,6 +1917,7 @@ class UsagePet:
         self._usage_due = 0.0
         self._usage_requested_day = self.usage_state["day_start"]
         self._usage_clearing = False
+        self._usage_csv_due = None
         self._usage_report_due = False
         self._usage_report_options = None
         self._usage_focus = None
@@ -3392,7 +3393,7 @@ class UsagePet:
         hidden = tk.BooleanVar(value=self.usage_state["hide_projects"])
         add_switch(inner, _t("usage.enabled", "显示 Token 用量"), self._usage_enabled_var,
                    lambda: self._set_usage_option("enabled", self._usage_enabled_var.get()), keyboard=True)
-        add_switch(inner, _t("usage.hide_projects", "在报表中隐藏项目名"), hidden,
+        add_switch(inner, _t("usage.hide_projects", "在报表和 CSV 中隐藏项目名"), hidden,
                    lambda: self._set_usage_option("hide_projects", hidden.get()), keyboard=True)
         hint(_t("usage.permission", "读取本地 Claude Code 和 Codex 日志，只在本机保存用量数字、模型名和项目文件夹名。"))
         inner = card()
@@ -3402,6 +3403,14 @@ class UsagePet:
         themed_dropdown(inner, str(self.usage_state["day_start"]), choices,
                         lambda hour: self._set_usage_option("day_start", int(hour))).pack(fill="x", pady=(4, 0))
         hint(_t("usage.day_start_hint", "这个时间之前的用量算作前一天。"))
+        export_row = card()
+        export_range = tk.StringVar(value="30")
+        ranges = [(value, _t(f"report.{key}", caption)) for value, key, caption in
+                  (("7", "week", "近 7 天"), ("30", "month", "近 30 天"),
+                   ("90", "quarter", "近 90 天"), ("all", "all", "全部"))]
+        themed_dropdown(export_row, export_range.get(), ranges, export_range.set).pack(side="left", fill="x", expand=True)
+        self._themed_dialog_button(export_row, _t("usage.csv_export", "导出 CSV…"),
+                                   lambda: self._export_usage_csv(export_range.get())).pack(side="right", padx=(8, 0))
         add_action(card(), _t("usage.clear", "清除用量数据"), self._confirm_clear_usage, danger=True)
 
         heading("startup")
@@ -4059,6 +4068,8 @@ class UsagePet:
         ):
             return
         self._set_usage_option("enabled", False)
+        self._usage_csv_due = None
+        self._usage.stop()
         self._usage_enabled_var.set(False)
         for paint in self._settings_paints:
             paint()
@@ -4075,6 +4086,19 @@ class UsagePet:
             return
         if not self._usage_report_options:
             self._usage_report_due = True
+
+    def _export_usage_csv(self, selected: str) -> None:
+        if self._preview_mode or self._usage_clearing or self._usage_csv_due is not None:
+            return
+        lang = self.language
+        path = filedialog.asksaveasfilename(
+            parent=self._settings or self.root, title=tr(lang, "usage.csv_export", "导出 CSV…"),
+            initialfile="token-usage.csv", defaultextension=".csv", filetypes=[("CSV", "*.csv")],
+        )
+        if path:
+            self._usage_csv_due = (Path(path), self.usage_state["day_start"],
+                                   None if selected == "all" else int(selected),
+                                   self.usage_state["hide_projects"], tr(lang, "report.project", "项目"))
 
     def _report_options(self):
         return self.usage_state["day_start"], self.usage_state["hide_projects"], self.skin_id, self.language
@@ -4097,6 +4121,12 @@ class UsagePet:
                 job, result = self._usage.results.get_nowait()
             except queue.Empty:
                 break
+            if job == "csv":
+                if not self._usage_clearing:
+                    key, message = ("usage.csv_saved", "CSV 已保存。") if result.ok else (
+                        "usage.csv_failed", "无法保存 CSV，请选择其他位置后重试。")
+                    self._toast(tr(self.language, key, message))
+                continue
             if job == "report":
                 options, self._usage_report_options = self._usage_report_options, None
                 if self.usage_state["enabled"] and options == self._report_options():
@@ -4123,7 +4153,11 @@ class UsagePet:
                 self._usage_error = False
                 self._toast(tr(self.language, "usage.cleared", "用量数据已清除。"))
             self._usage_clearing = False
-        if self.usage_state["enabled"] and not self._usage.busy:
+        if not self._usage_clearing and not self._usage.busy and self._usage_csv_due is not None:
+            path, day_start, days, hide_projects, prefix = self._usage_csv_due
+            if self._usage.request_csv(path, day_start=day_start, days=days, hide_projects=hide_projects, prefix=prefix):
+                self._usage_csv_due = None
+        elif self.usage_state["enabled"] and not self._usage.busy:
             if self._usage_report_due:
                 options = self._report_options()
                 day_start, hide_projects, skin, lang = options
