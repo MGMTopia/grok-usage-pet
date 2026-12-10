@@ -81,6 +81,8 @@ def normalize_usage_settings(raw: object) -> dict:
               "hide_projects": settings.get("hide_projects") is True}
     if type(settings.get("enabled")) is bool:
         result["enabled"] = settings["enabled"]
+    if settings.get("cursor_capture") is True:
+        result["cursor_capture"] = True
     budget = normalize_budget(settings.get("budget"))
     if budget:
         result["budget"] = budget

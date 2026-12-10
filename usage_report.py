@@ -13,7 +13,7 @@ from pathlib import Path
 from localization import normalize_language, tr
 from snapshot_store import write_text_atomic
 from token_ledger import UsageRow
-from ui_tokens import Theme, css_variables
+from ui_tokens import SOURCE_NAMES, Theme, css_variables
 from usage_csv import project_labels, report_csv
 
 _STYLE = """
@@ -102,7 +102,7 @@ function drawTable(id, items, shares = false) {
 function drawTrend(days, rows) {
   const groupSource = byId("by-source").checked;
   const includeCache = byId("show-cache").checked;
-  const keys = groupSource ? ["claude_code", "codex"] : ["input", "cache_write", "output"];
+  const keys = groupSource ? data.sources : ["input", "cache_write", "output"];
   const buckets = new Map(days.map(day => [day, {groups: keys.map(() => 0), cache: 0}]));
   for (const row of rows) {
     const bucket = buckets.get(row[0]);
@@ -233,6 +233,29 @@ function render() {
     day.setUTCDate(day.getUTCDate() + 1)) dates.push(day.toISOString().slice(0, 10));
   drawTrend(dates, rows);
   drawHeatmap(dates.slice(-30), rows);
+  drawGrokCost();
+}
+function usd(ticks) {
+  const whole = ticks / 10000000000n;
+  const fraction = String(ticks % 10000000000n).padStart(10, "0").replace(/0+$/, "");
+  return "USD " + whole + "." + fraction.padEnd(2, "0");
+}
+function drawGrokCost() {
+  const body = byId("grok-cost-days");
+  body.replaceChildren();
+  let sum = 0n, known = 0, missing = 0;
+  const days = data.grok_cost.filter(row => row[0] <= data.today);
+  for (const [day, ticks, priced, incomplete] of days.reverse()) {
+    const row = make("tr");
+    row.append(make("td", day), make("td", priced ? usd(BigInt(ticks)) : "—"),
+      make("td", number.format(priced)), make("td", number.format(incomplete)));
+    body.append(row);
+    sum += BigInt(ticks);
+    known += priced;
+    missing += incomplete;
+  }
+  byId("grok-cost-total").textContent = known ? usd(sum) : "—";
+  byId("grok-cost-missing").textContent = number.format(missing);
 }
 for (const span of [1, 7, 30]) {
   const rows = data.rows.filter(row => row[0] >= dateFromToday(span - 1) && row[0] <= data.today);
@@ -252,16 +275,26 @@ def report_data(rows: tuple[UsageRow, ...], day_start: int, hide_projects: bool,
     projects = project_labels(rows)
     ids = {name: i for i, name in enumerate(projects, 1)}
     buckets = defaultdict(lambda: [0, 0, 0, 0])
+    grok_cost = defaultdict(lambda: [0, 0, 0])
     for row in rows:
         local = datetime.fromtimestamp(row.minute * 60, UTC).astimezone(zone)
         day = (local - timedelta(hours=day_start)).date().isoformat()
         key = day, local.hour, row.source, row.model, ids.get(row.project, 0)
         for i, count in enumerate((row.input, row.cache_write, row.cache_read, row.output)):
             buckets[key][i] += count
+        if row.source == "grok_build":
+            daily = grok_cost[day]
+            if row.cost_ticks is None:
+                daily[2] += 1
+            else:
+                daily[0] += row.cost_ticks
+                daily[1] += 1
     return {
         "today": today, "earliest": min((key[0] for key in buckets), default=None),
         "rows": [(*key, *buckets[key]) for key in sorted(buckets)],
         "projects": [] if hide_projects else projects,
+        "grok_cost": [(day, str(ticks), priced, missing)
+                      for day, (ticks, priced, missing) in sorted(grok_cost.items())],
     }
 
 
@@ -293,10 +326,11 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
     data["labels"] = {
         "input": label("input", "未命中输入"), "cache_write": label("cache_write", "缓存写入"),
         "cache_read": label("cache_read", "缓存读取"), "output": label("output", "输出"),
-        "claude_code": "Claude Code", "codex": "Codex",
+        **SOURCE_NAMES,
         "unknown": label("unknown", "未知"), "project": label("project", "项目"), "empty": label("empty", "所选范围暂无数据"),
     }
     data["csv"] = report_csv(rows, project_labels(rows), day_start, hide_projects, data["labels"]["project"])
+    data["sources"] = [source for source in SOURCE_NAMES if any(row.source == source for row in rows)]
     data_json = json.dumps(data, ensure_ascii=True, separators=(",", ":")).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     script_hash = base64.b64encode(hashlib.sha256(_SCRIPT.encode()).digest()).decode()
     summary = "".join(
@@ -344,6 +378,15 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 </fieldset>
 <div class="plot"><svg id="trend" viewBox="0 0 680 199" role="img" aria-label="{esc("trend", "每日趋势")}"></svg></div>
 <div class="legend" id="legend"></div></section>
+<section {'hidden' if not data["grok_cost"] else ''}>
+<h2>{esc("grok_cost", "Grok Build 本机记录的花费")}</h2>
+<p>{esc("grok_cost_hint", "仅汇总 Grok Build 原始记录中已有的美元金额。缺失金额的轮次单独列出。")}</p>
+<p>{esc("grok_cost_total", "全部历史已记录")} <strong id="grok-cost-total">—</strong>
+ · {esc("grok_cost_missing", "缺少金额的轮次")} <span id="grok-cost-missing">0</span></p>
+<table><thead><tr><th scope="col">{esc("date", "日期")}</th><th scope="col">USD</th>
+<th scope="col">{esc("grok_cost_priced", "有金额的轮次")}</th>
+<th scope="col">{esc("grok_cost_missing", "缺少金额的轮次")}</th></tr></thead><tbody id="grok-cost-days"></tbody></table>
+</section>
 <div class="split">{lists}</div>
 <section><h2>{esc("heatmap", "24 小时分布")}</h2>
 <div class="plot"><svg id="heatmap" role="img" aria-label="{esc("heatmap", "24 小时分布")}"></svg></div></section>

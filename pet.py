@@ -29,6 +29,7 @@ else:
 
 import fetch_usage as fu
 import cursor_hooks
+import local_usage_sources
 import skin_catalog
 import app_update
 import info_modules
@@ -1179,8 +1180,10 @@ def set_desktop_autostart(kind: str, enabled: bool) -> None:
     sync_watcher()
 
 
-def uninstall_cursor_hook() -> None:
+def uninstall_cursor_hook(*, all_hooks: bool = False) -> None:
     cursor_hooks.uninstall(CURSOR_HOOK_FILE, cursor_hook_command())
+    if all_hooks:
+        cursor_hooks.set_usage_hook(CURSOR_HOOK_FILE, None)
 
 
 APP_TASK_NAMES = (
@@ -1390,7 +1393,7 @@ def purge_local_residue() -> dict[str, list[str]]:
     except Exception as exc:
         errors.append(f"Grok hook: {exc}")
     try:
-        uninstall_cursor_hook()
+        uninstall_cursor_hook(all_hooks=True)
     except Exception as exc:
         errors.append(f"Cursor hook: {exc}")
     tasks: list[str] = []
@@ -2160,7 +2163,7 @@ class UsagePet:
                 tabs=tabs,
             ) + extra
         elif panel == "usage":
-            bubble_h = ui["bubble_top"] + (clock_module.PANEL_TAB_H if tabs else 0) + 192 + extra
+            bubble_h = ui["bubble_top"] + (clock_module.PANEL_TAB_H if tabs else 0) + 212 + extra
         else:
             rows = self.visible_rows()
             tab_h = clock_module.PANEL_TAB_H if tabs else 0
@@ -3403,7 +3406,10 @@ class UsagePet:
                    lambda: self._set_usage_option("enabled", self._usage_enabled_var.get()), keyboard=True)
         add_switch(inner, _t("usage.hide_projects", "在报表和 CSV 中隐藏项目名"), hidden,
                    lambda: self._set_usage_option("hide_projects", hidden.get()), keyboard=True)
-        hint(_t("usage.permission", "读取本地 Claude Code 和 Codex 日志，只在本机保存用量数字、模型名和项目文件夹名。"))
+        cursor_capture = tk.BooleanVar(value=self.usage_state.get("cursor_capture", False))
+        add_switch(inner, _t("usage.cursor_capture", "记录今后的 Cursor 桌面用量"), cursor_capture,
+                   lambda: self._set_cursor_usage_hook(cursor_capture), keyboard=True)
+        hint(_t("usage.permission", "读取 Claude Code、Codex 和 Grok Build 的本机记录。Cursor 桌面采集可单独启用。"))
         inner = card()
         tk.Label(inner, text=_t("usage.day_start", "一天从几点开始"), bg=card_bg,
                  fg=ui["settings_text"], font=ui["font_ui"]).pack(anchor="w")
@@ -4074,6 +4080,28 @@ class UsagePet:
         self._apply_layout()
         self.draw()
 
+    def _set_cursor_usage_hook(self, var) -> None:
+        if self._usage_clearing:
+            var.set(self.usage_state.get("cursor_capture", False))
+            return
+        capture = bool(var.get())
+        try:
+            parts = gui_command()[1] + ["--cursor-usage-hook"]
+            command = subprocess.list2cmdline(parts) if os.name == "nt" else shlex.join(parts)
+            cursor_hooks.set_usage_hook(CURSOR_HOOK_FILE, command if capture else None)
+        except (RuntimeError, OSError):
+            var.set(self.usage_state.get("cursor_capture", False))
+            for paint in self._settings_paints:
+                paint()
+            self._toast(tr(self.language, "usage.cursor_capture_failed", "无法更新 Cursor 用量 Hook，原有设置已保留。"))
+            return
+        if capture and not self.usage_state["enabled"]:
+            self._set_usage_option("enabled", True)
+            self._usage_enabled_var.set(True)
+            for paint in self._settings_paints:
+                paint()
+        self._set_usage_option("cursor_capture", capture)
+
     def _confirm_clear_usage(self) -> None:
         lang = self.language
         if self._usage_clearing or not messagebox.askyesno(
@@ -4693,7 +4721,7 @@ class UsagePet:
             names = " / ".join(ui_tokens.SOURCE_NAMES[source] for source in view.scan.errors)
             return tr(lang, "usage.source_error", "无法读取日志 · {source}", source=names)
         if not view.has_data:
-            return tr(lang, "usage.empty", "暂无用量。运行一次 Claude Code 或 Codex 请求后即可开始统计。")
+            return tr(lang, "usage.empty", "暂无本机用量。运行一次 Claude Code、Codex 或 Grok Build 请求后即可开始统计。")
         return ""
 
     def _draw_usage_panel(self, c, x0, x1, y, ui) -> None:
@@ -4709,13 +4737,13 @@ class UsagePet:
         day = self._usage_budget_day()
         muted = budget.get("muted_day") == day
         if limit:
-            mute = (left, y + 155, left + 116, y + 179)
+            mute = (left, y + 175, left + 116, y + 199)
             key = "usage:budget_mute"
             label = tr(lang, "usage.budget_unmute", "取消今日静音") if muted else tr(lang, "usage.budget_mute", "今日静音")
             ui_kit.panel_button(c, skin, mute, label, self._hover == key,
                                 getattr(self, "_press_hit", None) == key, self._usage_focus == key)
             self._panel_hits.append((key, *mute))
-        button = (right - 116, y + 155, right, y + 179)
+        button = (right - 116, y + 175, right, y + 199)
         label = tr(lang, "usage.report_preparing", "正在生成报表…") if busy else tr(lang, "usage.report", "打开报表 ›")
         ui_kit.panel_button(c, skin, button, label, self._hover == "usage:report",
                              getattr(self, "_press_hit", None) == "usage:report", self._usage_focus == "usage:report",
@@ -4745,12 +4773,13 @@ class UsagePet:
         values = tuple(total for _day, total in view.days)
         self._panel_hits.extend(ui_kit.sparkline(c, skin, left, right, y + 76, 28, values, self._hover))
         for index, (source, (input_count, write, _read, output)) in enumerate(view.sources):
-            start = left + index * (right - left) // 2
-            c.create_text(start, y + 112, anchor="nw", text=f"{ui_tokens.SOURCE_NAMES[source]} {fmt(input_count + write + output)}",
+            start = left + (index % 2) * (right - left) // 2
+            line = y + 112 + 18 * (index // 2)
+            c.create_text(start, line, anchor="nw", text=f"{ui_tokens.SOURCE_NAMES[source]} {fmt(input_count + write + output)}",
                           fill=colors[source], font=skin.font("body"))
-            self._panel_hits.append((f"usage:source:{source}", start, y + 108, start + (right - left) // 2, y + 132))
+            self._panel_hits.append((f"usage:source:{source}", start, line - 2, start + (right - left) // 2, line + 16))
         if notice:
-            c.create_text(left, y + 132, anchor="nw", text=notice, width=right - left,
+            c.create_text(left, y + 150, anchor="nw", text=notice, width=right - left,
                           fill=colors["text_muted"], font=skin.font("small"))
 
     def _draw_usage_budget_notice(self) -> None:
@@ -5190,6 +5219,13 @@ def visual_smoke_snapshot() -> dict:
 
 def main() -> None:
     args = sys.argv[1:]
+    if args == ["--cursor-usage-hook"]:
+        def allowed():
+            settings = load_state()["modules"].get("usage", {})
+            return settings.get("enabled") is True and settings.get("cursor_capture") is True
+
+        local_usage_sources.cursor_hook(DATA_DIR / usage_stats.DATABASE, allowed)
+        return
     if "--smoke-test" in args:
         smoke_test()
         return

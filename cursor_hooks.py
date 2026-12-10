@@ -10,6 +10,7 @@ from snapshot_store import write_text_atomic
 
 
 MARKER = "grok-usage-pet"
+USAGE_MARKER = "grok-usage-pet-local-usage"
 
 
 def is_managed_entry(entry: object, expected_command: str) -> bool:
@@ -24,7 +25,7 @@ def is_managed_entry(entry: object, expected_command: str) -> bool:
     return command == expected
 
 
-def load_config(path: Path) -> tuple[dict, dict, list]:
+def load_config(path: Path, event: str = "sessionStart") -> tuple[dict, dict, list]:
     if not path.exists():
         payload: dict = {"version": 1, "hooks": {}}
     else:
@@ -39,11 +40,9 @@ def load_config(path: Path) -> tuple[dict, dict, list]:
     hooks = payload["hooks"]
     if not isinstance(hooks, dict):
         raise RuntimeError("Cursor hooks 字段必须是对象，未作修改")
-    if "sessionStart" not in hooks:
-        hooks["sessionStart"] = []
-    session = hooks["sessionStart"]
+    session = hooks.get(event, [])
     if not isinstance(session, list):
-        raise RuntimeError("Cursor sessionStart 字段必须是数组，未作修改")
+        raise RuntimeError(f"Cursor {event} 字段必须是数组，未作修改")
     return payload, hooks, session
 
 
@@ -88,3 +87,22 @@ def is_enabled(path: Path, command: str) -> bool:
     if not isinstance(session, list):
         return False
     return any(is_managed_entry(entry, command) for entry in session)
+
+
+def set_usage_hook(path: Path, command: str | None) -> None:
+    """Manage only our desktop stop hook; leave autostart and third-party hooks alone."""
+    if command is None and not path.exists():
+        return
+    payload, hooks, existing = load_config(path, "stop")
+    entries = [entry for entry in existing
+               if not isinstance(entry, dict) or entry.get("managedBy") != USAGE_MARKER]
+    if command is not None:
+        entries.append({"command": command, "timeout": 5, "managedBy": USAGE_MARKER})
+    if entries == existing:
+        return
+    if entries:
+        hooks["stop"] = entries
+    else:
+        hooks.pop("stop", None)
+    payload["version"] = payload.get("version") or 1
+    write_config(path, payload)

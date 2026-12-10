@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 
 from info_modules import ModulePermission, ModuleRefreshResult, ModuleSpec
-from token_ledger import ScanResult, TokenLedger, UsageRow, local_collectors
+from token_ledger import ScanResult, TokenLedger, UsageRow
 from ui_tokens import Theme
 from usage_report import write_report
 from usage_csv import write_csv
@@ -73,18 +73,19 @@ def summarize(rows: tuple[UsageRow, ...], earliest: int | None, scan: ScanResult
 class UsageStatsModule:
     spec = ModuleSpec(
         id="usage", title="用量", refresh_ms=REFRESH_MS,
-        permissions=(ModulePermission("本地会话日志", "读取 Claude Code 和 Codex 的用量数字；不联网；保存统计数字、模型和项目文件夹名"),),
+        permissions=(ModulePermission("本地用量记录", "读取 Claude Code、Codex 和 Grok Build 的用量数字。可选的 Cursor 桌面 Hook 只保存统计字段。"),),
     )
 
     def __init__(self, data_dir: Path, collectors=None):
         self.data_dir = data_dir
-        self.ledger = TokenLedger(data_dir / DATABASE, local_collectors() if collectors is None else collectors)
+        self.ledger = TokenLedger(data_dir / DATABASE, collectors)
         self.results = queue.SimpleQueue()
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
 
     def detected(self) -> bool:
-        return any(collector.root.is_dir() for collector in self.ledger.collectors)
+        grok = self.ledger.grok_sessions
+        return (grok is not None and grok.is_dir()) or any(collector.root.is_dir() for collector in self.ledger.collectors)
 
     @property
     def busy(self) -> bool:

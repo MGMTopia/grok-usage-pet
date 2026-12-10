@@ -9,7 +9,7 @@ SPACE = (4, 8, 12, 16, 24)
 TYPE_SIZE = {"small": 10, "body": 11, "title": 14, "number": 22}
 CLICK_SIZE = 24
 TOOLTIP_MS = 400
-SOURCE_NAMES = {"claude_code": "Claude Code", "codex": "Codex"}
+SOURCE_NAMES = {"claude_code": "Claude Code", "codex": "Codex", "grok_build": "Grok Build", "cursor_ide": "Cursor"}
 
 _COLOR_KEYS = {
     "surface": "bubble_fill", "surface_inner": "inner", "outline": "bubble_outline",
@@ -75,6 +75,8 @@ def theme(style: dict) -> Theme:
     colors["tip_text"] = _legible(colors["tip_text"], colors["tip_surface"])
     colors["claude_code"] = _legible("#c9753d", surface)
     colors["codex"] = _legible("#7c65da", surface)
+    colors["grok_build"] = _legible("#006b81", surface)
+    colors["cursor_ide"] = _legible("#237a53", surface)
     colors["input"] = _legible(_blend(colors["codex"], surface, 0.32), surface, 3)
     colors["cache_write"] = _legible(_blend(colors["codex"], surface, 0.15), surface, 3)
     colors["output"] = _legible(_blend(colors["codex"], colors["text"], 0.35), surface, 3)
