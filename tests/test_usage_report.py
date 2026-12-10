@@ -1,16 +1,43 @@
 import base64
 import hashlib
 import json
-import re
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta, timezone
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pet
 from token_ledger import UsageRow
 from ui_tokens import theme
 from usage_report import report_data, write_report
+
+
+class ScriptReader(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.scripts = []
+        self._script = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            self._script = []
+
+    def handle_data(self, data):
+        if self._script is not None:
+            self._script.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self._script is not None:
+            self.scripts.append("".join(self._script))
+            self._script = None
+
+
+def report_scripts(document):
+    reader = ScriptReader()
+    reader.feed(document)
+    reader.close()
+    return reader.scripts
 
 
 class UsageReportTests(unittest.TestCase):
@@ -34,12 +61,12 @@ class UsageReportTests(unittest.TestCase):
             self.assertIn("default-src 'none'", document)
             self.assertIn("src=\"data:image/png;base64,", document)
             self.assertNotIn(malicious, document)
-            data, script = re.findall(r"<script[^>]*>(.*?)</script>", document, re.S)
+            data, script = report_scripts(document)
             self.assertEqual(json.loads(data)["projects"], [malicious])
             sha256 = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
             self.assertIn(f"script-src 'sha256-{sha256}'", document)
             write_report(path, (row,), skin, "zh-CN", 0, True)
             document = path.read_text(encoding="utf-8")
-            data = re.search(r'<script id="data"[^>]*>(.*?)</script>', document, re.S)[1]
+            data, _ = report_scripts(document)
             self.assertEqual(json.loads(data)["projects"], [])
             self.assertNotIn("alert(1)", document)
