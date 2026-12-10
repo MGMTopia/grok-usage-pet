@@ -2987,7 +2987,7 @@ class UsagePet:
         self._apply_layout()
         self.draw()
 
-    def _themed_window_frame(self, win: tk.Toplevel, title: str, *, urgent: bool = False) -> tk.Frame:
+    def _themed_window_frame(self, win: tk.Toplevel, title: str, *, urgent: bool = False, portrait=None) -> tk.Frame:
         """Install draggable custom chrome derived from the active quota bubble."""
         ui = style()
         bubble = ui["bubble_fill"]
@@ -3005,10 +3005,16 @@ class UsagePet:
         if urgent:
             mark_label = tk.Label(titlebar, text=mark, bg=accent, fg=mark_fg, font=(ui["font_title"][0], 12, "bold"), padx=10, pady=7, cursor="fleur")
             mark_label.pack(side="left", fill="y")
+        elif portrait is not None:
+            mark_label = tk.Label(titlebar, image=portrait, bg=bubble, bd=0, cursor="fleur")
+            mark_label.pack(side="left", padx=(8, 0), pady=4)
         else:
             mark_label = self._theme_decoration_mark(titlebar, ui, bg=bubble, cursor="fleur")
             mark_label.pack(side="left", padx=(6, 0), pady=2)
-        title_label = tk.Label(titlebar, text=title, bg=bubble, fg=title_fg, font=ui["font_title"], anchor="w", padx=10, pady=7, cursor="fleur")
+        settings_skin = ui_tokens.theme(ui) if portrait is not None else None
+        title_font = settings_skin.font("title") if settings_skin is not None else ui["font_title"]
+        title_ink = settings_skin.colors["text_strong"] if settings_skin is not None else title_fg
+        title_label = tk.Label(titlebar, text=title, bg=bubble, fg=title_ink, font=title_font, anchor="w", padx=8, pady=8, cursor="fleur")
         title_label.pack(side="left", fill="x", expand=True)
         close = tk.Button(
             titlebar,
@@ -3018,11 +3024,14 @@ class UsagePet:
             fg=ui["settings_muted"],
             activebackground=accent,
             activeforeground=mark_fg,
-            font=(ui["font_title"][0], 13, "bold"),
+            font=settings_skin.font("title") if settings_skin is not None else (ui["font_title"][0], 13, "bold"),
             relief="flat",
             bd=0,
-            highlightthickness=0,
-            padx=11,
+            highlightthickness=2 if portrait is not None else 0,
+            highlightcolor=accent,
+            highlightbackground=bubble,
+            takefocus=True,
+            padx=12,
             pady=4,
             cursor="hand2",
         )
@@ -3097,85 +3106,23 @@ class UsagePet:
         self._apply_app_icon(win)
         win.attributes("-topmost", True)
         win.resizable(False, False)
-        bg = ui["settings_bg"]
-        card_bg = ui.get("inner", "#ffffff")
-        window_content = self._themed_window_frame(win, window_title)
-        wrap = 420
+        skin = ui_tokens.theme(ui)
+        colors = skin.colors
+        bg, card_bg = colors["surface"], colors["surface_inner"]
+        portrait = self._skin_icon_photo(self.skin_id, 32) or self._skin_icon_photo(DEFAULT_SKIN_ID, 32)
+        window_content = self._themed_window_frame(win, window_title, portrait=portrait)
+        window_content.configure(bg=bg)
         self._settings_paints: list = []
-        self._skin_chips: dict[str, tk.Frame] = {}
-        self._skin_var = tk.StringVar(value=self.skin_id)
+        self._skin_chips: dict[str, tk.Button] = {}
+        self._skin_var = tk.StringVar(win, value=self.skin_id)
 
         shell = tk.Frame(window_content, bg=bg)
-        shell.pack(fill="both", expand=True, padx=18, pady=(14, 18))
+        shell.pack(fill="both", expand=True, padx=ui_tokens.SPACE[3], pady=ui_tokens.SPACE[3])
+        controls = tk.Frame(shell, bg=bg)
+        controls.pack(fill="x", pady=(0, ui_tokens.SPACE[2]))
 
-        accent = ui.get("accent", "#c94b4b")
-        select_bg = ui.get("settings_select", card_bg)
-        active_bg = ui.get("bar_track", select_bg)
-        accent_text = "#10243A" if ui.get("decoration") == "circuit" else "#ffffff"
-
-        hero = tk.Frame(
-            shell,
-            bg=card_bg,
-            highlightbackground=accent,
-            highlightcolor=accent,
-            highlightthickness=2,
-            bd=0,
-        )
-        hero.pack(fill="x", pady=(0, 12))
-        self._theme_decoration_mark(hero, ui, bg=card_bg, width=56, height=36).pack(side="left", padx=8, pady=6)
-        hero_copy = tk.Frame(hero, bg=card_bg)
-        hero_copy.pack(side="left", fill="both", expand=True, padx=12, pady=7)
-        tk.Label(hero_copy, text=_t("settings.title_short", "个性化设置"), bg=card_bg, fg=ui["settings_fg"], font=ui["font_title"], anchor="w").pack(fill="x")
-        current_skin = load_skin_spec(self.skin_id)
-        skin_name = str(current_skin.get("displayName") or self.skin_id)
-        if lang == "en" and self.skin_id == "megumi-kato":
-            skin_name = "Megumi Kato"
-        elif lang == "en" and self.skin_id == "chujiu":
-            skin_name = "Chujiu"
-        tk.Label(hero_copy, text=_t("settings.theme_active", "当前主题：{name}", name=skin_name), bg=card_bg, fg=ui["settings_muted"], font=ui["font"], anchor="w").pack(fill="x")
-
-        controls_wrap = tk.Frame(shell, bg=card_bg, highlightbackground=ui["bubble_outline"], highlightthickness=1, bd=0)
-        controls_wrap.pack(fill="x", pady=(0, 12))
-        controls = tk.Frame(controls_wrap, bg=card_bg)
-        controls.pack(fill="x", padx=12, pady=10)
-
-        def themed_dropdown(parent: tk.Frame, value: str, choices: list[tuple[str, str]], command) -> tk.Menubutton:
-            display = tk.StringVar(value=dict(choices).get(value, value) + "   ▾")
-            button = tk.Menubutton(
-                parent,
-                textvariable=display,
-                bg=select_bg,
-                fg=ui["settings_text"],
-                activebackground=active_bg,
-                activeforeground=ui["settings_text"],
-                font=ui["font_ui"],
-                relief="flat",
-                bd=0,
-                highlightthickness=1,
-                highlightbackground=ui["bubble_outline"],
-                highlightcolor=accent,
-                anchor="w",
-                padx=10,
-                pady=5,
-                cursor="hand2",
-            )
-            popup = tk.Menu(
-                button,
-                tearoff=0,
-                bg=card_bg,
-                fg=ui["settings_text"],
-                activebackground=accent,
-                activeforeground=accent_text,
-                font=ui["font_ui"],
-                bd=0,
-            )
-            for choice, label in choices:
-                def select(selected=choice, shown=label) -> None:
-                    display.set(shown + "   ▾")
-                    command(selected)
-                popup.add_command(label=label, command=select)
-            button.configure(menu=popup)
-            return button
+        def themed_dropdown(parent, value, choices, command):
+            return ui_kit.settings_select(parent, skin, value, choices, command)
 
         section_labels = {
             "appearance": _t("section.appearance", "形象"),
@@ -3190,13 +3137,67 @@ class UsagePet:
         if selected_category not in section_labels:
             selected_category = "appearance"
 
-        tk.Label(controls, text=_t("settings.language", "语言"), bg=card_bg, fg=ui["settings_muted"], font=ui["font"], anchor="w").grid(row=0, column=0, sticky="w", padx=(0, 12), pady=(0, 8))
-        tk.Label(controls, text=_t("settings.category", "设置分类"), bg=card_bg, fg=ui["settings_muted"], font=ui["font"], anchor="w").grid(row=1, column=0, sticky="w", padx=(0, 12))
+        for row, key, label in ((0, "category", "设置分类"), (1, "language", "语言")):
+            tk.Label(controls, text=_t(f"settings.{key}", label), bg=bg,
+                     fg=colors["text"], font=skin.font("body"), anchor="w").grid(
+                         row=row, column=0, sticky="w", padx=(0, 12), pady=(0, 4))
         controls.columnconfigure(1, weight=1)
+        category_box = themed_dropdown(controls, selected_category, list(section_labels.items()),
+                                       lambda selected: show_page(selected))
+        category_box.grid(row=0, column=1, sticky="ew", pady=(0, 4))
+        language_box = themed_dropdown(controls, self.language, [(key, LANGUAGE_NAMES[key]) for key in SUPPORTED_LANGUAGES],
+                                       lambda selected: change_language(selected))
+        language_box.grid(row=1, column=1, sticky="ew")
 
-        pages_host = tk.Frame(shell, bg=bg, width=440, height=330)
-        pages_host.pack(fill="both", expand=True)
-        pages_host.pack_propagate(False)
+        scroll_host = tk.Frame(shell, bg=bg)
+        scroll_host.pack(fill="both", expand=True)
+        viewport = tk.Canvas(scroll_host, bg=bg, highlightthickness=0, bd=0, takefocus=False,
+                             width=440, height=min(405, max(220, win.winfo_screenheight() - 200)),
+                             yscrollincrement=12)
+        scrollbar = tk.Scrollbar(scroll_host, orient="vertical", command=viewport.yview,
+                                 takefocus=False, bg=colors["surface_inner"], troughcolor=colors["track"])
+        viewport.pack(side="left", fill="both", expand=True)
+
+        def update_scrollbar(first, last):
+            scrollbar.set(first, last)
+            needs_scroll = float(first) > 0 or float(last) < 1
+            if needs_scroll and not scrollbar.winfo_manager():
+                scrollbar.pack(side="right", fill="y", before=viewport, padx=(8, 0))
+            elif not needs_scroll and scrollbar.winfo_manager():
+                scrollbar.pack_forget()
+
+        viewport.configure(yscrollcommand=update_scrollbar)
+        pages_host = tk.Frame(viewport, bg=bg)
+        position = viewport.create_window(0, 0, window=pages_host, anchor="nw")
+        viewport.bind("<Configure>", lambda event: viewport.itemconfigure(position, width=event.width))
+        pages_host.bind("<Configure>", lambda _event: viewport.configure(scrollregion=viewport.bbox(position)))
+
+        def wheel(event):
+            if event.delta:
+                steps = int(event.delta / 120) or (1 if event.delta > 0 else -1)
+                viewport.yview_scroll(-3 * steps, "units")
+                return "break"
+
+        def reveal_focus(event):
+            widget = event.widget
+            if widget != win.focus_get() or not str(widget).startswith(str(pages_host) + "."):
+                return
+            if widget.winfo_height() <= 1:
+                return
+            offset = widget.winfo_rooty() - viewport.winfo_rooty()
+            visible = viewport.winfo_height()
+            extent = max(1, pages_host.winfo_height())
+            if offset < 0:
+                viewport.yview_moveto((viewport.canvasy(0) + offset - 8) / extent)
+            elif offset + widget.winfo_height() > visible:
+                viewport.yview_moveto((viewport.canvasy(0) + offset + widget.winfo_height() - visible + 12) / extent)
+
+        win.bind("<MouseWheel>", wheel)
+        win.bind("<Button-4>", lambda _event: viewport.yview_scroll(-1, "units"))
+        win.bind("<Button-5>", lambda _event: viewport.yview_scroll(1, "units"))
+        win.bind("<Prior>", lambda _event: viewport.yview_scroll(-1, "pages"))
+        win.bind("<Next>", lambda _event: viewport.yview_scroll(1, "pages"))
+        win.bind("<FocusIn>", reveal_focus, add="+")
         pages: dict[str, tk.Frame] = {}
         current_page: tk.Frame | None = None
 
@@ -3205,161 +3206,60 @@ class UsagePet:
             current_page = tk.Frame(pages_host, bg=bg)
             pages[key] = current_page
             title_row = tk.Frame(current_page, bg=bg)
-            title_row.pack(fill="x", pady=(2, 8))
-            tk.Frame(title_row, width=5, height=22, bg=accent).pack(side="left", padx=(0, 9))
-            tk.Label(
-                title_row,
-                text=section_labels[key],
-                bg=bg,
-                fg=ui["settings_fg"],
-                font=ui["font_title"],
-                anchor="w",
-            ).pack(side="left", fill="x", expand=True)
+            title_row.pack(fill="x", pady=(0, 8))
+            tk.Frame(title_row, width=4, height=16, bg=colors["accent"]).pack(side="left", padx=(0, 8))
+            tk.Label(title_row, text=section_labels[key], bg=bg, fg=colors["text_strong"],
+                     font=skin.font("title"), anchor="w").pack(side="left", fill="x", expand=True)
 
         def hint(text: str) -> None:
-            tk.Label(
-                current_page,
-                text=text,
-                bg=bg,
-                fg=ui["settings_muted"],
-                font=ui["font"],
-                wraplength=wrap,
-                justify="left",
-                anchor="w",
-            ).pack(fill="x", pady=(4, 0))
+            label = tk.Label(current_page, text=text, bg=bg, fg=colors["text_muted"],
+                             font=skin.font("small"), justify="left", anchor="w")
+            label.bind("<Configure>", lambda event: label.configure(wraplength=max(1, event.width - 4)))
+            label.pack(fill="x", pady=(0, 8))
 
-        def card() -> tk.Frame:
-            wrap_fr = tk.Frame(
-                current_page,
-                bg=card_bg,
-                highlightbackground=ui["bubble_outline"],
-                highlightcolor=ui["bubble_outline"],
-                highlightthickness=1,
-                bd=0,
-            )
-            wrap_fr.pack(fill="x")
-            inner = tk.Frame(wrap_fr, bg=card_bg)
-            inner.pack(fill="x", padx=12, pady=8)
+        def card(title: str = "") -> tk.Frame:
+            frame = tk.Frame(current_page, bg=card_bg, highlightbackground=colors["outline"], highlightthickness=1)
+            frame.pack(fill="x", pady=(0, 8))
+            inner = tk.Frame(frame, bg=card_bg)
+            inner.pack(fill="x", padx=12, pady=12)
+            if title:
+                tk.Label(inner, text=title, bg=card_bg, fg=colors["text_strong_inner"],
+                         font=skin.font("title"), anchor="w").pack(fill="x")
             return inner
 
-        def add_action(parent: tk.Frame, text: str, command, *, primary: bool = False, danger: bool = False) -> None:
-            fill = (ui.get("bar_low") or accent) if danger else (accent if primary else select_bg)
-            foreground = "#ffffff" if danger else (accent_text if primary else ui["settings_text"])
-            tk.Button(
-                parent,
-                text=text,
-                command=command,
-                bg=fill,
-                fg=foreground,
-                activebackground=active_bg if not primary and not danger else fill,
-                activeforeground=foreground,
-                font=ui["font_ui"],
-                relief="flat",
-                bd=0,
-                highlightthickness=0,
-                cursor="hand2",
-                anchor="center",
-                padx=12,
-                pady=7,
-            ).pack(fill="x", pady=4)
+        def add_action(parent, text, command, *, primary=False, danger=False):
+            button = ui_kit.settings_button(parent, skin, text, command, primary=primary, danger=danger)
+            button.pack(fill="x", pady=4)
+            return button
 
-        def add_switch(parent: tk.Frame, text: str, var: tk.BooleanVar, command, *, keyboard: bool = False) -> None:
-            row = tk.Frame(parent, bg=card_bg)
-            row.pack(fill="x", pady=5)
-            cv = tk.Canvas(row, width=46, height=26, bg=card_bg, highlightthickness=0, bd=0)
-            cv.pack(side="right", padx=(8, 0))
-            label = tk.Label(
-                row,
-                text=text,
-                bg=card_bg,
-                fg=ui["settings_text"],
-                font=ui["font_ui"],
-                anchor="w",
-                justify="left",
-            )
-            label.pack(side="left", fill="x", expand=True)
-            row.bind("<Configure>", lambda event: label.configure(wraplength=max(1, event.width - 58)))
-
-            def paint(_var=var, _cv=cv) -> None:
-                _cv.delete("all")
-                on = bool(_var.get())
-                fill = ui.get("accent", "#c94b4b") if on else ui["bar_track"]
-                rounded = ui.get("bar_style") != "square"
-                if rounded:
-                    canvas_round_rect(_cv, 2, 4, 44, 22, 9, fill=fill, outline="")
-                    knob = 33 if on else 13
-                    _cv.create_oval(knob - 8, 5, knob + 8, 21, fill="#ffffff", outline="")
-                else:
-                    _cv.create_rectangle(2, 4, 44, 22, fill=fill, outline="")
-                    knob = 30 if on else 10
-                    _cv.create_rectangle(knob - 6, 6, knob + 10, 20, fill="#ffffff", outline="")
-
-            def click(_event=None, _var=var, _cmd=command) -> None:
-                _var.set(not bool(_var.get()))
-                paint()
-                _cmd()
-
-            cv.bind("<Button-1>", click)
-            if keyboard:
-                cv.configure(takefocus=True, highlightthickness=2, highlightcolor=accent, highlightbackground=card_bg)
-                cv.bind("<space>", click)
-                cv.bind("<Return>", click)
-            row.bind("<Button-1>", click)
-            for child in row.winfo_children():
-                if child is not cv:
-                    child.bind("<Button-1>", click)
-            self._settings_paints.append(paint)
-            paint()
+        def add_switch(parent, text, var, command) -> None:
+            self._settings_paints.append(ui_kit.settings_switch(parent, skin, text, var, command,
+                                                                 round_rect=canvas_round_rect))
 
         heading("appearance")
+        current_name = skin_catalog.display_name(load_skin_spec(self.skin_id), lang)
+        hint(_t("settings.theme_active", "当前形象：{name}", name=current_name))
         chips = tk.Frame(current_page, bg=bg)
-        chips.pack(fill="x")
-        skins = list_skins()
-        for i, spec in enumerate(skins):
-            sid = str(spec.get("id") or "")
-            ready = bool(spec.get("_ready"))
-            chip = tk.Frame(chips, bg=card_bg, highlightthickness=2, bd=0)
-            chip.pack(side="left", fill="x", expand=True, padx=(0, 8) if i < len(skins) - 1 else 0)
-            icon_photo = self._skin_icon_photo(sid, 56)
-            if icon_photo is not None:
-                mark_cv = tk.Label(chip, image=icon_photo, bg=card_bg, bd=0)
-                mark_cv.pack(pady=(8, 0))
-            else:
-                preview_ui = resolve_theme(spec.get("theme") or {})
-                mark_cv = tk.Canvas(chip, width=72, height=44, bg=card_bg, highlightthickness=0, bd=0)
-                mark_cv.pack(pady=(8, 0))
-                paint_bubble_decoration(mark_cv, 36, 22, preview_ui)
-            name = tk.Label(
-                chip,
-                text=(
-                    "Megumi Kato" if lang == "en" and sid == "megumi-kato"
-                    else "Chujiu" if lang == "en" and sid == "chujiu"
-                    else str(spec.get("displayName") or sid)
-                ),
-                bg=card_bg,
-                fg=ui["settings_fg"],
-                font=ui["font_title"],
+        chips.pack(fill="x", pady=(0, 8))
+        for column in (0, 1):
+            chips.grid_columnconfigure(column, weight=1, uniform="skin-card")
+        self._skin_card_details = {}
+        for i, spec in enumerate(list_skins()):
+            sid = str(spec["id"])
+            ready = spec["_ready"]
+            icon = self._skin_icon_photo(sid, 64)
+            name = skin_catalog.display_name(spec, lang)
+            tile = tk.Frame(chips, bg=card_bg, highlightbackground=colors["outline"], highlightthickness=2)
+            tile.grid(row=i // 2, column=i % 2, sticky="nsew", padx=(0, 8) if i % 2 == 0 else 0, pady=(0, 8))
+            card_button = ui_kit.settings_button(
+                tile, skin, name, lambda sid=sid, ready=ready: self._pick_skin(sid, ready),
+                image=icon or "", compound="top", wraplength=156, justify="center",
             )
-            name.pack(anchor="w", padx=10, pady=(8, 0))
-            sub = tk.Label(
-                chip,
-                text=_t("skin.ready", "已就绪") if ready else _t("skin.missing", "待补素材"),
-                bg=card_bg,
-                fg=ui["accent"] if ready else ui["settings_muted"],
-                font=ui["font"],
-            )
-            sub.pack(anchor="w", padx=10, pady=(0, 8))
-
-            def bind(widget, skin_id=sid, ok=ready) -> None:
-                widget.bind("<Button-1>", lambda _e, s=skin_id, r=ok: self._pick_skin(s, r))
-
-            bind(chip)
-            bind(mark_cv)
-            bind(name)
-            bind(sub)
-            self._skin_chips[sid] = chip
+            card_button.pack(fill="both", expand=True)
+            self._skin_chips[sid] = card_button
+            self._skin_card_details[sid] = name, ready
         self._paint_skin_chips()
-        hint(_t("skin.hint", "形象决定角色、配色和装饰。Original 是科技蓝，加藤惠是暖色圆角。"))
+        hint(_t("skin.hint", "选择形象会同时更换角色、配色和标识。"))
 
         heading("clock")
         inner = card()
@@ -3400,43 +3300,44 @@ class UsagePet:
         hint(_t("quota.hint", "可选信息模块。关掉全部来源后不再显示该板块，桌宠仍可单独使用。") + permission)
 
         heading("usage")
-        inner = card()
+        inner = card(_t("usage.collection_group", "采集与隐私"))
         self._usage_enabled_var = tk.BooleanVar(value=self.usage_state["enabled"])
         hidden = tk.BooleanVar(value=self.usage_state["hide_projects"])
         add_switch(inner, _t("usage.enabled", "显示 Token 用量"), self._usage_enabled_var,
-                   lambda: self._set_usage_option("enabled", self._usage_enabled_var.get()), keyboard=True)
+                   lambda: self._set_usage_option("enabled", self._usage_enabled_var.get()))
         add_switch(inner, _t("usage.hide_projects", "在报表和 CSV 中隐藏项目名"), hidden,
-                   lambda: self._set_usage_option("hide_projects", hidden.get()), keyboard=True)
+                   lambda: self._set_usage_option("hide_projects", hidden.get()))
         cursor_capture = tk.BooleanVar(value=self.usage_state.get("cursor_capture", False))
         add_switch(inner, _t("usage.cursor_capture", "记录今后的 Cursor 桌面用量"), cursor_capture,
-                   lambda: self._set_cursor_usage_hook(cursor_capture), keyboard=True)
+                   lambda: self._set_cursor_usage_hook(cursor_capture))
         add_action(inner, _t("usage.cursor_import", "导入 Cursor 用量 CSV…"), self._import_cursor_usage)
         hint(_t("usage.cursor_import_hint", "读取 Cursor 导出的 Cost 列。新文件替换上次导入。"))
         hint(_t("usage.permission", "读取 Claude Code、Codex 和 Grok Build 的本机记录。Cursor 桌面采集可单独启用。"))
-        inner = card()
+        inner = card(_t("usage.budget_group", "预算与估算"))
         estimate = tk.BooleanVar(value=self.usage_state.get("estimate_cost", False))
         add_switch(inner, _t("usage.estimate_cost", "显示 API 等价费用估算"), estimate,
-                   lambda: self._set_usage_estimate(estimate.get()), keyboard=True)
+                   lambda: self._set_usage_estimate(estimate.get()))
         tk.Label(inner, text=_t("usage.day_start", "一天从几点开始"), bg=card_bg,
-                 fg=ui["settings_text"], font=ui["font_ui"]).pack(anchor="w")
+                 fg=colors["text_inner"], font=skin.font("body")).pack(anchor="w")
         choices = [(str(hour), f"{hour}:00") for hour in range(7)]
         timing = tk.Frame(inner, bg=card_bg)
         timing.pack(fill="x", pady=(4, 0))
         themed_dropdown(timing, str(self.usage_state["day_start"]), choices,
                         lambda hour: self._set_usage_option("day_start", int(hour))).pack(side="left", fill="x", expand=True)
-        self._usage_budget_button = self._themed_dialog_button(timing, self._usage_budget_button_text(), self._edit_usage_budget)
+        self._usage_budget_button = ui_kit.settings_button(timing, skin, self._usage_budget_button_text(), self._edit_usage_budget)
         self._usage_budget_button.pack(side="right", padx=(8, 0))
         hint(_t("usage.day_start_hint", "这个时间之前的用量算作前一天。"))
-        export_row = card()
+        export = card(_t("usage.export_group", "导出"))
+        export_row = tk.Frame(export, bg=card_bg)
+        export_row.pack(fill="x", pady=(8, 0))
         export_range = tk.StringVar(value="30")
         ranges = [(value, _t(f"report.{key}", caption)) for value, key, caption in
                   (("7", "week", "近 7 天"), ("30", "month", "近 30 天"),
                    ("90", "quarter", "近 90 天"), ("all", "all", "全部"))]
-        self._themed_dialog_button(export_row, _t("usage.clear", "清除用量数据"),
-                                   self._confirm_clear_usage, danger=True).pack(side="right", padx=(8, 0))
-        self._themed_dialog_button(export_row, _t("usage.csv_export", "导出 CSV…"),
-                                   lambda: self._export_usage_csv(export_range.get())).pack(side="right", padx=(8, 0))
         themed_dropdown(export_row, export_range.get(), ranges, export_range.set).pack(side="left", fill="x", expand=True)
+        ui_kit.settings_button(export_row, skin, _t("usage.csv_export", "导出 CSV…"),
+                               lambda: self._export_usage_csv(export_range.get())).pack(side="right", padx=(8, 0))
+        add_action(card(), _t("usage.clear", "清除用量数据"), self._confirm_clear_usage, danger=True)
 
         heading("startup")
         inner = card()
@@ -3458,15 +3359,17 @@ class UsagePet:
             inner,
             text=self._update_status_text(),
             bg=card_bg,
-            fg=ui["settings_muted"],
-            font=ui["font"],
-            wraplength=260,
+            fg=colors["text_muted_inner"],
+            font=skin.font("small"),
+            wraplength=360,
             justify="left",
             anchor="w",
         )
         self._update_status.pack(fill="x", pady=(4, 4))
-        add_action(inner, _t("update.check_now", "现在检查"), lambda: self._check_update_now(manual=True))
-        add_action(inner, _t("update.install", "下载并安装"), self._apply_update, primary=True)
+        self._update_check_button = add_action(inner, _t("update.check_now", "现在检查"),
+                                               lambda: self._check_update_now(manual=True))
+        self._update_install_button = add_action(inner, "", self._apply_update, primary=True)
+        self._refresh_update_status()
         hint(_t("update.hint", "只从 GitHub Release 下载官方 zip，校验 SHA256 后才会替换。不会静默安装。源码运行只能打开网页，不会改源码目录。"))
 
         heading("uninstall")
@@ -3480,6 +3383,7 @@ class UsagePet:
                 page.pack_forget()
                 if key == selected:
                     page.pack(fill="both", expand=True)
+            viewport.yview_moveto(0)
 
         def change_language(selected: str) -> None:
             if selected == self.language:
@@ -3490,10 +3394,6 @@ class UsagePet:
             self.draw()
             self._replace_settings_window()
 
-        language_box = themed_dropdown(controls, self.language, [(key, LANGUAGE_NAMES[key]) for key in SUPPORTED_LANGUAGES], change_language)
-        language_box.grid(row=0, column=1, sticky="ew", pady=(0, 8))
-        category_box = themed_dropdown(controls, selected_category, list(section_labels.items()), show_page)
-        category_box.grid(row=1, column=1, sticky="ew")
         show_page(selected_category)
 
         win._theme_close_action = win.destroy
@@ -3506,7 +3406,7 @@ class UsagePet:
         win.update_idletasks()
         win.deiconify()
         win.lift()
-        win.focus_force()
+        category_box.focus_force()
 
     def _replace_settings_window(self) -> None:
         old = getattr(self, "_settings", None)
@@ -3527,17 +3427,16 @@ class UsagePet:
                 pass
 
     def _paint_skin_chips(self) -> None:
-        ui = style()
-        card_bg = ui.get("inner", "#ffffff")
-        for sid, chip in (getattr(self, "_skin_chips", {}) or {}).items():
+        colors = ui_tokens.theme(style()).colors
+        for sid, chip in getattr(self, "_skin_chips", {}).items():
+            if not chip.winfo_exists():
+                continue
+            name, ready = self._skin_card_details[sid]
             selected = sid == self.skin_id
-            edge = ui.get("accent", "#c94b4b") if selected else ui["bubble_outline"]
-            chip.configure(highlightbackground=edge, highlightcolor=edge, bg=card_bg)
-            for child in chip.winfo_children():
-                if isinstance(child, tk.Label):
-                    child.configure(bg=card_bg)
-                elif isinstance(child, tk.Canvas):
-                    child.configure(bg=card_bg)
+            status = (tr(self.language, "skin.current", "当前使用") if selected else
+                      "" if ready else tr(self.language, "skin.missing", "素材缺失"))
+            chip.configure(text=f"{name}\n{status}" if status else name)
+            chip.master.configure(highlightbackground=colors["accent_inner"] if selected else colors["outline"])
 
     def _pick_skin(self, skin_id: str, ready: bool) -> None:
         self._skin_var.set(skin_id)
@@ -3559,8 +3458,7 @@ class UsagePet:
             self._claude_start_var.set(claude_autostart_on())
         if hasattr(self, "_check_updates_var"):
             self._check_updates_var.set(self.check_updates)
-        if hasattr(self, "_update_status"):
-            self._update_status.configure(text=self._update_status_text())
+        self._refresh_update_status()
         if hasattr(self, "_skin_var"):
             self._skin_var.set(self.skin_id)
         for key, var in self._enabled_vars.items():
@@ -3586,12 +3484,7 @@ class UsagePet:
             return
         self._skin_switching = True
         ui = style()
-        spec = load_skin_spec(want)
-        name = str(spec.get("displayName") or want)
-        if self.language == "en" and want == "megumi-kato":
-            name = "Megumi Kato"
-        elif self.language == "en" and want == "chujiu":
-            name = "Chujiu"
+        name = skin_catalog.display_name(load_skin_spec(want), self.language)
         overlay = tk.Frame(
             settings,
             bg=ui["bubble_fill"],
@@ -3732,6 +3625,14 @@ class UsagePet:
             try:
                 if self._update_status.winfo_exists():
                     self._update_status.configure(text=self._update_status_text())
+                    self._update_check_button.configure(state="disabled" if self._update_busy else "normal")
+                    can_install = self._update_info is not None and app_update.is_newer(self._update_info.version)
+                    key, text = ("update.install", "下载并安装") if app_update.can_apply_inplace() else (
+                        "update.open_release", "打开发布页")
+                    self._update_install_button.configure(
+                        text=tr(self.language, key, text),
+                        state="normal" if can_install and not self._update_busy else "disabled",
+                    )
             except tk.TclError:
                 pass
 

@@ -194,6 +194,21 @@ class SourceSmokeTests(unittest.TestCase):
         invalid = pet.resolve_theme({"bubbleDecoration": "cat"})
         self.assertEqual(invalid["bubble_decoration"], invalid["decoration"])
 
+    def test_builtin_skin_names_follow_the_ui_language(self) -> None:
+        from skin_catalog import display_name
+
+        names = {
+            "crt-crab": ("旧壳寄居蟹", "CRT Crab"),
+            "original": ("经典机器人皮普", "Classic Pip"),
+            "megumi-kato": ("加藤惠", "Megumi Kato"),
+            "chujiu": ("布偶猫初九", "Chujiu the Ragdoll"),
+        }
+        for skin_id, pair in names.items():
+            with self.subTest(skin=skin_id):
+                spec = pet.load_skin_spec(skin_id)
+                self.assertEqual(tuple(display_name(spec, lang) for lang in ("zh-CN", "en")), pair)
+        self.assertEqual(display_name({"displayName": "Older skin"}, "en"), "Older skin")
+
     def test_theme_app_icons_are_skin_portraits(self) -> None:
         import skin_catalog
 

@@ -1,8 +1,115 @@
-"""Canvas components for the usage panel."""
+"""Themed controls for the desktop panels and settings."""
 
 from __future__ import annotations
 
+import tkinter as tk
+from tkinter import ttk
+
 from ui_tokens import CLICK_SIZE, SPACE, TOOLTIP_MS
+
+
+def settings_button(parent, skin, text, command, *, primary=False, danger=False, **options):
+    colors = skin.colors
+    fill = colors["accent_inner"] if primary else colors["surface_inner"]
+    ink = colors["accent_text"] if primary else colors["danger_inner"] if danger else colors["text_inner"]
+    edge = colors["danger_inner"] if danger else colors["outline"]
+    button = tk.Button(
+        parent, text=text, command=command, bg=fill, fg=ink,
+        activebackground=fill if primary else colors["surface"],
+        activeforeground=ink if primary else colors["danger"] if danger else colors["text"], disabledforeground=colors["text_muted_inner"],
+        font=skin.font("body"), cursor="hand2", relief="flat", bd=0,
+        highlightthickness=2, highlightbackground=edge, highlightcolor=colors["text_strong_inner"],
+        padx=SPACE[2], pady=SPACE[1], takefocus=True, **options,
+    )
+    def invoke(_event):
+        button.invoke()
+        return "break"
+
+    button.bind("<Return>", invoke)
+    return button
+
+
+def settings_select(parent, skin, value, choices, command):
+    colors = skin.colors
+    style = ttk.Style(parent)
+    name = "PetSettings.TCombobox"
+    if "PetSettings.field" not in style.element_names():
+        style.element_create("PetSettings.field", "from", "clam", "Combobox.field")
+        style.element_create("PetSettings.arrow", "from", "clam", "Combobox.downarrow")
+        style.layout(name, [("PetSettings.field", {"sticky": "nsew", "children": [
+            ("PetSettings.arrow", {"side": "right", "sticky": "ns"}),
+            ("Combobox.padding", {"sticky": "nsew", "children": [
+                ("Combobox.textarea", {"sticky": "nsew"}),
+            ]}),
+        ]})])
+    surface, text = colors["surface_inner"], colors["text_inner"]
+    style.configure(name, padding=(8, 6), foreground=text, fieldbackground=surface, background=surface,
+                    bordercolor=colors["outline"], lightcolor=surface, darkcolor=surface, arrowcolor=text,
+                    selectbackground=colors["accent_inner"], selectforeground=colors["accent_text"])
+    style.map(name, bordercolor=[("focus", colors["accent_inner"])],
+              fieldbackground=[("readonly", surface)], foreground=[("readonly", text)],
+              selectbackground=[("focus", colors["accent_inner"])], selectforeground=[("focus", colors["accent_text"])])
+    values = [label for _, label in choices]
+    control = ttk.Combobox(parent, values=values, style=name, font=skin.font("body"),
+                           state="readonly", takefocus=True)
+    control.current(next((index for index, (key, _) in enumerate(choices) if key == value), 0))
+
+    def select(_event):
+        index = control.current()
+        if index >= 0:
+            command(choices[index][0])
+
+    def post(_event):
+        control.event_generate("<Alt-KeyPress-Down>")
+        return "break"
+
+    control.bind("<<ComboboxSelected>>", select)
+    control.bind("<Return>", post)
+    control.bind("<space>", post)
+    return control
+
+
+def settings_switch(parent, skin, text, var, command, *, round_rect):
+    colors = skin.colors
+    bg = colors["surface_inner"]
+    row = tk.Frame(parent, bg=bg, cursor="hand2")
+    row.pack(fill="x", pady=SPACE[0])
+    control = tk.Canvas(
+        row, width=46, height=26, bg=bg, bd=0, takefocus=True, highlightthickness=2,
+        highlightcolor=colors["accent_inner"], highlightbackground=bg,
+    )
+    control.pack(side="right", padx=(SPACE[1], 0))
+    label = tk.Label(row, text=text, bg=bg, fg=colors["text_inner"], font=skin.font("body"),
+                     anchor="w", justify="left", cursor="hand2")
+    label.pack(side="left", fill="x", expand=True)
+    row.bind("<Configure>", lambda event: label.configure(wraplength=max(1, event.width - 62)))
+
+    def paint():
+        control.delete("all")
+        on = bool(var.get())
+        fill = colors["accent_inner"] if on else colors["track"]
+        knob = colors["accent_text"] if on else colors["text_muted_inner"]
+        x = 33 if on else 13
+        if skin.rounded:
+            round_rect(control, 3, 4, 45, 24, 10, fill=fill, outline=colors["outline"])
+            control.create_oval(x - 6, 8, x + 6, 20, fill=knob, outline="")
+        else:
+            control.create_rectangle(3, 4, 45, 24, fill=fill, outline=colors["outline"])
+            control.create_rectangle(x - 6, 8, x + 6, 20, fill=knob, outline="")
+
+    def toggle(_event):
+        control.focus_set()
+        var.set(not var.get())
+        paint()
+        command()
+        return "break"
+
+    for widget in (row, label, control):
+        widget.bind("<ButtonRelease-1>", toggle)
+    for key in ("<space>", "<Return>"):
+        control.bind(key, toggle)
+    paint()
+    return paint
 
 def bubble(canvas, skin, box, tail, round_rect):
     x0, y0, x1, y1 = box

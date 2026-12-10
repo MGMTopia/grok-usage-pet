@@ -48,7 +48,8 @@ or credential access.
 `pack-windows.ps1` copies the whole `skins/` tree into the zip. Only finished
 themes belong there:
 
-- `original` — default Pip
+- `crt-crab` — default CRT Crab
+- `original` — Classic Pip
 - `megumi-kato` — optional fan theme
 - `chujiu` — 布偶猫初九
 
@@ -57,7 +58,10 @@ in `skins-archive/` or `work/` and are not packed. Copy a finished skin into
 `skins/<id>/` only when it should ship.
 
 `skins/<id>/app.ico` and `app.png` are the character portrait for that theme.
-Appearance chips and a newly created desktop shortcut use that portrait.
-The quota-bubble emblem (`bubbleDecoration`: PCB, beret, paw) is reused in
-the right-click menu and Settings titlebar so those corners match the mark
-above the usage panel.
+Appearance cards, the Settings title bar, and new desktop shortcuts use this
+portrait. The quota-bubble emblem (`bubbleDecoration`) stays decorative and
+can be disabled independently.
+
+Use `displayNames` with `zh-CN` and `en` keys to localize the appearance card,
+active appearance label, and switch feedback. Existing manifests continue to
+work with `displayName` as a fallback.
