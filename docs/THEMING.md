@@ -22,8 +22,8 @@ built-in preset, so older third-party skins remain compatible.
 Built-in presets are `tech`, `soft`, and the compatibility-only `classic`.
 Supported shape values are `rounded`/`classic` for `bubbleStyle`,
 `rounded`/`square` for bars and tips, and `none`/`bow`/`circuit` for decoration.
-`bubbleDecoration` controls only the small emblem above the quota bubble;
-it accepts `none`, `bow`, `circuit`, `paw`, `beret`, or `pcb`. When omitted or
+`bubbleDecoration` controls the small emblem above the quota, clock, and usage panels.
+It accepts `none`, `bow`, `circuit`, `paw`, `beret`, `pcb`, or `crt`. When omitted or
 invalid, it follows `decoration` for backward compatibility. The main
 `decoration` token still controls clock styling and menu marks; changing the
 quota emblem does not alter those surfaces.
@@ -59,7 +59,7 @@ in `skins-archive/` or `work/` and are not packed. Copy a finished skin into
 
 `skins/<id>/app.ico` and `app.png` are the character portrait for that theme.
 Appearance cards, the Settings title bar, and new desktop shortcuts use this
-portrait. The quota-bubble emblem (`bubbleDecoration`) stays decorative and
+portrait. The panel emblem (`bubbleDecoration`) stays decorative and
 can be disabled independently.
 
 Use `displayNames` with `zh-CN` and `en` keys to localize the appearance card,

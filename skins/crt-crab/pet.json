@@ -14,7 +14,7 @@
     "barStyle": "rounded",
     "tipStyle": "rounded",
     "decoration": "none",
-    "bubbleDecoration": "none",
+    "bubbleDecoration": "crt",
     "bubbleFill": "#F7E8D0",
     "bubbleOutline": "#657963",
     "bubbleShadow": "#CBB591",

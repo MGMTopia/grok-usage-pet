@@ -259,7 +259,7 @@ _THEME_ENUM_KEYS = {
     "barStyle": ("bar_style", {"rounded", "square"}),
     "tipStyle": ("tip_style", {"rounded", "square"}),
     "decoration": ("decoration", {"none", "bow", "circuit"}),
-    "bubbleDecoration": ("bubble_decoration", {"none", "bow", "circuit", "paw", "beret", "pcb"}),
+    "bubbleDecoration": ("bubble_decoration", {"none", "bow", "circuit", "paw", "beret", "pcb", "crt"}),
 }
 _SESSION_LAYOUT_KEYS = SESSION_LAYOUT_KEYS
 _ACTIVE_STYLE: dict | None = None
@@ -545,7 +545,7 @@ def resolve_theme(theme: object) -> dict:
         if isinstance(raw, str) and raw in allowed:
             resolved[style_key] = raw
     bubble_mark = payload.get("bubbleDecoration")
-    if not isinstance(bubble_mark, str) or bubble_mark not in {"none", "bow", "circuit", "paw", "beret", "pcb"}:
+    if not isinstance(bubble_mark, str) or bubble_mark not in _THEME_ENUM_KEYS["bubbleDecoration"][1]:
         resolved["bubble_decoration"] = resolved["decoration"]
     for json_key, style_key in _THEME_COLOR_KEYS.items():
         parsed = _parse_hex_color(payload.get(json_key))
@@ -566,8 +566,23 @@ def _hex_rgb(value: str) -> tuple[int, int, int]:
 
 
 def bubble_decoration_ops(mark: str, ui: dict) -> list[dict]:
-    """Canvas ops for the quota-bubble emblem, centered at (0, 0)."""
-    kind = mark if mark in {"bow", "circuit", "paw", "beret", "pcb"} else "none"
+    """Canvas ops for the panel emblem, centered at the bubble's top edge."""
+    kind = mark
+    if kind == "crt":
+        edge = ui["pct"]
+        case = ui["bar_track"]
+        screen = ui["tip_fill"]
+        signal = ui["tip_outline"]
+        return [
+            {"op": "polygon", "xy": (-16, -14, -13, -17, 12, -17, 16, -13, 16, -2, 13, 1, -13, 1, -16, -2),
+             "fill": case, "outline": edge, "width": 1},
+            {"op": "rect", "xy": (-12, -13, 7, -3), "fill": screen, "outline": edge, "width": 1},
+            {"op": "line", "xy": (-8, -10, -5, -8, -8, -6), "fill": signal, "width": 1},
+            {"op": "line", "xy": (-3, -6, 2, -6), "fill": signal, "width": 1},
+            {"op": "line", "xy": (10, -11, 13, -11), "fill": edge, "width": 1},
+            {"op": "rect", "xy": (11, -7, 13, -5), "fill": ui["accent"], "outline": "", "width": 0},
+            {"op": "line", "xy": (-9, 2, 9, 2), "fill": edge, "width": 1},
+        ]
     if kind == "bow":
         red = ui.get("accent", "#c94b4b")
         edge = _blend_hex(red, "#000000", 0.25)
@@ -4638,8 +4653,7 @@ class UsagePet:
         x0, x1 = 10, self._win_w - 10
         cx = self._win_w // 2
         ui_kit.bubble(c, self._usage_theme(ui), (x0, y0, x1, y1), cx, canvas_round_rect)
-        if panel in ("usage", "quota"):
-            self._draw_decoration(cx, y0)
+        self._draw_decoration(cx, y0)
         tabs = len(self.available_panels()) > 1
         content_top = self._draw_panel_tabs(c, x0, x1, y0, ui) if tabs else y0
         if panel == "clock":

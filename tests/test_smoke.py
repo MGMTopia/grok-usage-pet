@@ -171,6 +171,7 @@ class SourceSmokeTests(unittest.TestCase):
                 return record
 
         expected = {
+            "crt-crab": ("crt", "create_polygon"),
             "megumi-kato": ("beret", "create_polygon"),
             "original": ("pcb", "create_rectangle"),
             "chujiu": ("paw", "create_oval"),
