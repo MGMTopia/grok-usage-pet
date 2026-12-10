@@ -70,3 +70,18 @@ class UsageReportTests(unittest.TestCase):
             data, _ = report_scripts(document)
             self.assertEqual(json.loads(data)["projects"], [])
             self.assertNotIn("alert(1)", document)
+
+    def test_historical_spend_is_visible_without_javascript(self):
+        minute = int(datetime(2020, 1, 2, 12, tzinfo=UTC).timestamp() // 60)
+        priced = UsageRow(minute, "grok_build", "fixture", "hidden", 1, 0, 0, 1, 0, 1, 123456)
+        unknown = UsageRow(minute, "grok_build", "fixture", "hidden", 1, 0, 0, 1, 0, 1)
+        cursor = UsageRow(minute, "cursor_ide", "fixture", "hidden", 1, 0, 0, 1, 0, 1)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "usage.html"
+            write_report(path, (priced, unknown, cursor), theme(pet.style()), "en", 0, True,
+                         cursor_capture=True)
+            static_html = path.read_text(encoding="utf-8").partition('<script id="data"')[0]
+        self.assertIn('id="grok-cost-total">USD 0.0000123456', static_html)
+        self.assertIn('id="grok-cost-missing">1', static_html)
+        self.assertIn("2020-01-02", static_html)
+        self.assertIn("1 turns recorded, no dollar amount", static_html)

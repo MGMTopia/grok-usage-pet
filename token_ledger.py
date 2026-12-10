@@ -455,6 +455,26 @@ class TokenLedger:
                 earliest.append(db.execute("SELECT min(minute) FROM local_turns").fetchone()[0])
             return min((minute for minute in earliest if minute is not None), default=None)
 
+    def spend_summary(self) -> tuple[int | None, int, int]:
+        """All-time Grok recorded ticks, unpriced Grok turns, and Cursor turns."""
+        if not self.database.is_file():
+            return None, 0, 0
+        with closing(sqlite3.connect(self.database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='local_turns'").fetchone():
+                return None, 0, 0
+            # Sum in Python so extremely large histories cannot overflow SQLite's integer SUM.
+            known = None
+            missing = cursor = 0
+            for source, cost in db.execute("SELECT source, cost_ticks FROM local_turns"):
+                if source == "cursor_ide":
+                    cursor += 1
+                elif source == "grok_build":
+                    if cost is None:
+                        missing += 1
+                    else:
+                        known = (known or 0) + cost
+            return known, missing, cursor
+
 
 def usage_day(minute: int, day_start: int = 0, zone: tzinfo | None = None) -> date:
     local = datetime.fromtimestamp(minute * 60, UTC).astimezone(zone)

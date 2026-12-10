@@ -10,6 +10,7 @@ import sqlite3
 import sys
 from contextlib import closing
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path, PureWindowsPath
 
 SCHEMA = """
@@ -26,6 +27,16 @@ CREATE TABLE IF NOT EXISTS grok_files (
 ) WITHOUT ROWID;
 """
 MAX_FILE_BYTES = 8 * 1024 * 1024
+
+
+def format_cost(ticks: int | None, *, compact: bool = False) -> str:
+    if ticks is None:
+        return "—"
+    amount = Decimal(ticks).scaleb(-10)
+    if compact and amount >= Decimal("0.01"):
+        return f"USD {amount:,.2f}"
+    whole, decimal = f"{amount:.10f}".split(".")
+    return f"USD {whole}.{decimal.rstrip('0').ljust(2, '0')}"
 
 
 def grok_root() -> Path:

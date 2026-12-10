@@ -41,10 +41,12 @@ class UsageView:
     sources: tuple[tuple[str, tuple[int, int, int, int]], ...]
     has_data: bool
     scan: ScanResult
+    spend: tuple[int | None, int, int] = (None, 0, 0)
 
 
 def summarize(rows: tuple[UsageRow, ...], earliest: int | None, scan: ScanResult, day_start: int,
-              *, now: datetime | None = None, zone: tzinfo | None = None) -> UsageView:
+              *, now: datetime | None = None, zone: tzinfo | None = None,
+              spend: tuple[int | None, int, int] = (None, 0, 0)) -> UsageView:
     now = (now or datetime.now(UTC)).astimezone(zone)
     today = (now - timedelta(hours=day_start)).date()
     yesterday = today - timedelta(days=1)
@@ -67,7 +69,7 @@ def summarize(rows: tuple[UsageRow, ...], earliest: int | None, scan: ScanResult
     week = tuple((day, days.get(day, 0)) for day in (today - timedelta(days=n) for n in range(6, -1, -1)))
     return UsageView(days[today], previous, sum(values[2] for values in sources.values()), week,
                      tuple((source, tuple(values)) for source, values in sorted(sources.items())),
-                     earliest is not None, scan)
+                     earliest is not None, scan, spend)
 
 
 class UsageStatsModule:
@@ -101,7 +103,8 @@ class UsageStatsModule:
         if self._stop.is_set():
             return ModuleRefreshResult(ok=True)
         start = int(datetime.now(UTC).timestamp() // 60) - 9 * 24 * 60
-        view = summarize(self.ledger.rows(start), self.ledger.earliest_minute(), scan, day_start)
+        view = summarize(self.ledger.rows(start), self.ledger.earliest_minute(), scan, day_start,
+                         spend=self.ledger.spend_summary())
         return ModuleRefreshResult(ok=True, snapshot={"view": view})
 
     def request(self, day_start: int) -> bool:
@@ -116,7 +119,8 @@ class UsageStatsModule:
 
         return self._start("csv", export)
 
-    def request_report(self, day_start: int, hide_projects: bool, skin: Theme, language: str, icon: Path) -> bool:
+    def request_report(self, day_start: int, hide_projects: bool, skin: Theme, language: str, icon: Path,
+                       *, cursor_capture: bool = False) -> bool:
         def render():
             result = self.refresh({"usage": True}, day_start=day_start)
             if self._stop.is_set() or result.snapshot is None:
@@ -125,7 +129,7 @@ class UsageStatsModule:
             if not self._stop.is_set():
                 path = self.data_dir / REPORT
                 write_report(path, rows, skin, language, day_start, hide_projects, icon=icon,
-                             scanning=result.snapshot["view"].scan.pending)
+                             scanning=result.snapshot["view"].scan.pending, cursor_capture=cursor_capture)
                 result.snapshot["report"] = path
             return result
 

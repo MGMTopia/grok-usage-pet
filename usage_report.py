@@ -10,6 +10,7 @@ from collections import defaultdict
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 
+from local_usage_sources import format_cost
 from localization import normalize_language, tr
 from snapshot_store import write_text_atomic
 from token_ledger import UsageRow
@@ -233,29 +234,6 @@ function render() {
     day.setUTCDate(day.getUTCDate() + 1)) dates.push(day.toISOString().slice(0, 10));
   drawTrend(dates, rows);
   drawHeatmap(dates.slice(-30), rows);
-  drawGrokCost();
-}
-function usd(ticks) {
-  const whole = ticks / 10000000000n;
-  const fraction = String(ticks % 10000000000n).padStart(10, "0").replace(/0+$/, "");
-  return "USD " + whole + "." + fraction.padEnd(2, "0");
-}
-function drawGrokCost() {
-  const body = byId("grok-cost-days");
-  body.replaceChildren();
-  let sum = 0n, known = 0, missing = 0;
-  const days = data.grok_cost.filter(row => row[0] <= data.today);
-  for (const [day, ticks, priced, incomplete] of days.reverse()) {
-    const row = make("tr");
-    row.append(make("td", day), make("td", priced ? usd(BigInt(ticks)) : "—"),
-      make("td", number.format(priced)), make("td", number.format(incomplete)));
-    body.append(row);
-    sum += BigInt(ticks);
-    known += priced;
-    missing += incomplete;
-  }
-  byId("grok-cost-total").textContent = known ? usd(sum) : "—";
-  byId("grok-cost-missing").textContent = number.format(missing);
 }
 for (const span of [1, 7, 30]) {
   const rows = data.rows.filter(row => row[0] >= dateFromToday(span - 1) && row[0] <= data.today);
@@ -313,7 +291,8 @@ def _picture(icon: Path | None) -> str:
 
 
 def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: str, day_start: int,
-                 hide_projects: bool, *, icon: Path | None = None, scanning: bool = False) -> None:
+                 hide_projects: bool, *, icon: Path | None = None, scanning: bool = False,
+                 cursor_capture: bool = False) -> None:
     language = normalize_language(language)
 
     def label(key, zh, **values):
@@ -323,6 +302,28 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
         return html.escape(label(key, zh, **values))
 
     data = report_data(rows, day_start, hide_projects)
+    cost_days = [(day, int(ticks), priced, missing)
+                 for day, ticks, priced, missing in data.pop("grok_cost") if day <= data["today"]]
+    priced_count = sum(priced for _, _, priced, _ in cost_days)
+    missing_count = sum(missing for _, _, _, missing in cost_days)
+    cost_total = format_cost(sum(ticks for _, ticks, _, _ in cost_days) if priced_count else None)
+    cost_rows = "".join(
+        f"<tr><td>{day}</td><td>{format_cost(ticks if priced else None)}</td>"
+        f"<td>{priced}</td><td>{missing}</td></tr>"
+        for day, ticks, priced, missing in reversed(cost_days)
+    )
+    if not cost_rows:
+        cost_rows = f'<tr><td colspan="4">{esc("grok_cost_empty", "本机记录中暂无 Grok Build 金额")}</td></tr>'
+
+    cursor_turns = sum(row.source == "cursor_ide" for row in rows)
+    if cursor_turns:
+        cursor_status = tr(language, "usage.cursor_spend_tokens",
+                           "Cursor · 已记录 {count} 轮，未提供金额", count=cursor_turns)
+    elif cursor_capture:
+        cursor_status = tr(language, "usage.cursor_spend_wait", "Cursor · 等待桌面 Agent 完成一轮")
+    else:
+        cursor_status = tr(language, "usage.cursor_spend_off", "Cursor · 本地采集未开启")
+
     data["labels"] = {
         "input": label("input", "未命中输入"), "cache_write": label("cache_write", "缓存写入"),
         "cache_read": label("cache_read", "缓存读取"), "output": label("output", "输出"),
@@ -362,6 +363,20 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 {_STYLE}</style>
 <main>
 <header>{_picture(icon)}<div><h1>{title}</h1><p>{esc("scope", "主数字为未命中输入、缓存写入和输出之和。缓存读取单独显示。")}</p></div></header>
+<section>
+<h2>{esc("grok_cost", "Grok Build 本机记录的花费")}</h2>
+<p>{esc("grok_cost_hint", "仅汇总 Grok Build 原始记录中已有的美元金额。缺失金额的轮次单独列出。")}</p>
+<p>{esc("grok_cost_total", "全部历史已记录")} <strong id="grok-cost-total">{cost_total}</strong>
+ · {esc("grok_cost_missing", "缺少金额的轮次")} <span id="grok-cost-missing">{missing_count}</span></p>
+<table><thead><tr><th scope="col">{esc("date", "日期")}</th><th scope="col">USD</th>
+<th scope="col">{esc("grok_cost_priced", "有金额的轮次")}</th>
+<th scope="col">{esc("grok_cost_missing", "缺少金额的轮次")}</th></tr></thead><tbody id="grok-cost-days">{cost_rows}</tbody></table>
+</section>
+<section>
+<h2>{esc("cursor_spend_heading", "Cursor 本机用量")}</h2>
+<p id="cursor-spend-status">{html.escape(cursor_status)}</p>
+<p>{esc("cursor_spend_hint", "桌面 Hook 提供 Token 数量。金额需要独立数据来源。")}</p>
+</section>
 <section aria-label="{esc("overview", "用量概览")}">
 <div class="totals">{summary}</div>
 <p>{esc("earliest", "最早可用日期 {date} · 日界线 {hour}:00", date=data["earliest"] or "—", hour=day_start)}</p>{partial}
@@ -378,15 +393,6 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 </fieldset>
 <div class="plot"><svg id="trend" viewBox="0 0 680 199" role="img" aria-label="{esc("trend", "每日趋势")}"></svg></div>
 <div class="legend" id="legend"></div></section>
-<section {'hidden' if not data["grok_cost"] else ''}>
-<h2>{esc("grok_cost", "Grok Build 本机记录的花费")}</h2>
-<p>{esc("grok_cost_hint", "仅汇总 Grok Build 原始记录中已有的美元金额。缺失金额的轮次单独列出。")}</p>
-<p>{esc("grok_cost_total", "全部历史已记录")} <strong id="grok-cost-total">—</strong>
- · {esc("grok_cost_missing", "缺少金额的轮次")} <span id="grok-cost-missing">0</span></p>
-<table><thead><tr><th scope="col">{esc("date", "日期")}</th><th scope="col">USD</th>
-<th scope="col">{esc("grok_cost_priced", "有金额的轮次")}</th>
-<th scope="col">{esc("grok_cost_missing", "缺少金额的轮次")}</th></tr></thead><tbody id="grok-cost-days"></tbody></table>
-</section>
 <div class="split">{lists}</div>
 <section><h2>{esc("heatmap", "24 小时分布")}</h2>
 <div class="plot"><svg id="heatmap" role="img" aria-label="{esc("heatmap", "24 小时分布")}"></svg></div></section>

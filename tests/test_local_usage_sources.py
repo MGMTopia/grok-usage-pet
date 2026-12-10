@@ -36,6 +36,7 @@ class LocalSourcesTests(unittest.TestCase):
         self.assertEqual((rows[0].total, rows[0].cache_read, rows[0].calls, rows[0].cost_ticks, rows[0].project),
                          (130, 100, 3, 123456, "Example"))
         self.assertIsNone(rows[1].cost_ticks)
+        self.assertEqual(self.ledger.spend_summary(), (123456, 1, 0))
         payload = report_data(rows, 0, True)
         self.assertEqual(sum(row[2] for row in payload["grok_cost"]), 1)
         self.assertEqual(sum(row[3] for row in payload["grok_cost"]), 1)
@@ -51,6 +52,7 @@ class LocalSourcesTests(unittest.TestCase):
         self.assertTrue(record_cursor(self.ledger.database, event, lambda: True))
         row, = self.ledger.rows()
         self.assertEqual((row.source, row.total, row.cache_read, row.project), ("cursor_ide", 160, 500, "Example"))
+        self.assertEqual(self.ledger.spend_summary(), (None, 0, 1))
         raw = self.ledger.database.read_bytes()
         for secret in (b"private-session", b"private-email", b"private-prompt", b"D:/private"):
             self.assertNotIn(secret, raw)

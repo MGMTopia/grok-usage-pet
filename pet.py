@@ -1978,7 +1978,7 @@ class UsagePet:
         self.root = tk.Tk()
         print("Tk created", flush=True)
         pick_ui_fonts(self.root)
-        self.root.title(f"{APP_DISPLAY_NAME} v{APP_VERSION}")
+        self.root.title(f"{APP_DISPLAY_NAME} v{APP_VERSION} · {tr(self.language, 'usage.spend_preview', '本地花费预览')}")
         self._apply_app_icon(self.root)
         self.root.withdraw()
         self.root.overrideredirect(True)
@@ -2163,7 +2163,7 @@ class UsagePet:
                 tabs=tabs,
             ) + extra
         elif panel == "usage":
-            bubble_h = ui["bubble_top"] + (clock_module.PANEL_TAB_H if tabs else 0) + 212 + extra
+            bubble_h = ui["bubble_top"] + (clock_module.PANEL_TAB_H if tabs else 0) + 246 + extra
         else:
             rows = self.visible_rows()
             tab_h = clock_module.PANEL_TAB_H if tabs else 0
@@ -4145,7 +4145,8 @@ class UsagePet:
                                    self.usage_state["hide_projects"], tr(lang, "report.project", "项目"))
 
     def _report_options(self):
-        return self.usage_state["day_start"], self.usage_state["hide_projects"], self.skin_id, self.language
+        return (self.usage_state["day_start"], self.usage_state["hide_projects"], self.skin_id,
+                self.language, self.usage_state.get("cursor_capture", False))
 
     def _usage_budget_button_text(self) -> str:
         limit = self.usage_state.get("budget", {}).get("limit")
@@ -4282,9 +4283,10 @@ class UsagePet:
         elif self.usage_state["enabled"] and not self._usage.busy:
             if self._usage_report_due:
                 options = self._report_options()
-                day_start, hide_projects, skin, lang = options
+                day_start, hide_projects, skin, lang, cursor_capture = options
                 self._usage_requested_day = day_start
-                if self._usage.request_report(day_start, hide_projects, self._usage_theme(style()), lang, app_icon_paths(skin)[1]):
+                if self._usage.request_report(day_start, hide_projects, self._usage_theme(style()), lang,
+                                              app_icon_paths(skin)[1], cursor_capture=cursor_capture):
                     self._usage_report_due = False
                     self._usage_report_options = options
                     self._usage_due = time.monotonic() + usage_stats.REFRESH_MS / 1000
@@ -4738,18 +4740,31 @@ class UsagePet:
         day = self._usage_budget_day()
         muted = budget.get("muted_day") == day
         if limit:
-            mute = (left, y + 175, left + 116, y + 199)
+            mute = (left, y + 210, left + 116, y + 234)
             key = "usage:budget_mute"
             label = tr(lang, "usage.budget_unmute", "取消今日静音") if muted else tr(lang, "usage.budget_mute", "今日静音")
             ui_kit.panel_button(c, skin, mute, label, self._hover == key,
                                 getattr(self, "_press_hit", None) == key, self._usage_focus == key)
             self._panel_hits.append((key, *mute))
-        button = (right - 116, y + 175, right, y + 199)
+        button = (right - 116, y + 210, right, y + 234)
         label = tr(lang, "usage.report_preparing", "正在生成报表…") if busy else tr(lang, "usage.report", "打开报表 ›")
         ui_kit.panel_button(c, skin, button, label, self._hover == "usage:report",
                              getattr(self, "_press_hit", None) == "usage:report", self._usage_focus == "usage:report",
                              disabled=busy or self._preview_mode)
         self._panel_hits.append(("usage:report", *button))
+        grok, missing, cursor = view.spend if view is not None else (None, 0, 0)
+        cost = tr(lang, "usage.grok_spend", "Grok Build 历史 · {amount}",
+                  amount=local_usage_sources.format_cost(grok, compact=True))
+        if missing:
+            cost += " · " + tr(lang, "usage.grok_spend_partial", "{count} 轮无金额", count=missing)
+        if cursor:
+            cursor_status = tr(lang, "usage.cursor_spend_tokens", "Cursor · 已记录 {count} 轮，未提供金额", count=cursor)
+        elif self.usage_state.get("cursor_capture"):
+            cursor_status = tr(lang, "usage.cursor_spend_wait", "Cursor · 等待桌面 Agent 完成一轮")
+        else:
+            cursor_status = tr(lang, "usage.cursor_spend_off", "Cursor · 本地采集未开启")
+        c.create_text(left, y + 150, anchor="nw", text=cost, fill=colors["text_strong"], font=skin.font("small"))
+        c.create_text(left, y + 166, anchor="nw", text=cursor_status, fill=colors["text_muted"], font=skin.font("small"))
         if view is None or not view.has_data:
             ui_kit.empty_state(c, skin, left, y + 16, right - left, notice)
             return
@@ -4780,7 +4795,7 @@ class UsagePet:
                           fill=colors[source], font=skin.font("body"))
             self._panel_hits.append((f"usage:source:{source}", start, line - 2, start + (right - left) // 2, line + 16))
         if notice:
-            c.create_text(left, y + 150, anchor="nw", text=notice, width=right - left,
+            c.create_text(left, y + 181, anchor="nw", text=notice, width=right - left,
                           fill=colors["text_muted"], font=skin.font("small"))
 
     def _draw_usage_budget_notice(self) -> None:
