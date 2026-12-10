@@ -38,6 +38,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\run-tests.ps1
 Tests are offline. They do not open the production Tk window, access the
 network, or read real Grok/Cursor credentials.
 
+## Display changes
+
+Settings, the pet menu, and custom notices fit the active Windows monitor's
+work area. Test small windows, portrait screens, taskbar insets, large windows,
+and negative monitor coordinates. Settings and menu controls should stay
+reachable by scrolling or Tab, and a dismissed notice should return focus to
+its opener. Verify that the pet remains reachable on small work areas and the
+right-click menu can open its usage report when its bubble cannot expand.
+Test Chinese and English at 100%, 125%, 150%, and 200% scaling.
+A simulated work area or Tk scale does not substitute for a physical
+mixed-DPI or hot-plug check.
+
 ## Modules
 
 - `pet.py`: Tk controller, animation, settings, and hover panels
@@ -62,6 +74,7 @@ network, or read real Grok/Cursor credentials.
 - `usage_pricing.py` and `pricing.json`: offline API-equivalent token cost estimates and their public sources
 - `usage_budget.py`: daily budget thresholds and persisted notification state
 - `ui_tokens.py` and `ui_kit.py`: usage theme tokens and canvas controls
+- `window_geometry.py`: monitor work areas and window bounds
 - `app_update.py`: GitHub Release check and verified portable update
 - `tests/`: offline unit and smoke tests
 

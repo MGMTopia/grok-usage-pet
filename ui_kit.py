@@ -111,6 +111,92 @@ def settings_switch(parent, skin, text, var, command, *, round_rect):
     paint()
     return paint
 
+def scrollable(parent, win, skin, *, width, height, background=None):
+    colors = skin.colors
+    bg = background or colors["surface"]
+    scroll_host = tk.Frame(parent, bg=bg)
+    scroll_host.pack(fill="both", expand=True)
+    viewport = tk.Canvas(scroll_host, bg=bg, highlightthickness=0, bd=0, takefocus=False,
+                         width=width, height=height,
+                         yscrollincrement=12)
+    scrollbar = tk.Scrollbar(scroll_host, orient="vertical", command=viewport.yview,
+                             takefocus=False, bg=colors["surface_inner"], troughcolor=colors["track"])
+    viewport.pack(side="left", fill="both", expand=True)
+
+    def update_scrollbar(first, last):
+        scrollbar.set(first, last)
+        needs_scroll = float(first) > 0 or float(last) < 1
+        if needs_scroll and not scrollbar.winfo_manager():
+            scrollbar.pack(side="right", fill="y", before=viewport, padx=(8, 0))
+        elif not needs_scroll and scrollbar.winfo_manager():
+            scrollbar.pack_forget()
+
+    viewport.configure(yscrollcommand=update_scrollbar)
+    pages_host = tk.Frame(viewport, bg=bg)
+    position = viewport.create_window(0, 0, window=pages_host, anchor="nw")
+    viewport.bind("<Configure>", lambda event=None: event and viewport.itemconfigure(position, width=event.width))
+    page_size = None
+    pending = None
+
+    def update_region(event=None):
+        nonlocal page_size
+        if event is None:
+            return
+        size = event.width, event.height
+        if size != page_size:
+            page_size = size
+            viewport.configure(scrollregion=viewport.bbox(position))
+            schedule_reveal()
+
+    pages_host.bind("<Configure>", update_region)
+
+    def wheel(event=None):
+        if event is not None and event.delta:
+            steps = int(event.delta / 120) or (1 if event.delta > 0 else -1)
+            viewport.yview_scroll(-3 * steps, "units")
+            return "break"
+
+    def reveal_focus():
+        nonlocal pending
+        pending = None
+        widget = win.focus_get()
+        if not str(widget).startswith(str(pages_host) + "."):
+            return
+        if widget.winfo_height() <= 1:
+            return
+        top = 0
+        ancestor = widget
+        while ancestor != pages_host:
+            top += ancestor.winfo_y()
+            ancestor = ancestor.master
+        bottom = top + widget.winfo_height()
+        scroll_top = viewport.canvasy(0)
+        scroll_bottom = scroll_top + viewport.winfo_height()
+        extent = max(1, pages_host.winfo_height())
+        if top < scroll_top or bottom - top > viewport.winfo_height():
+            viewport.yview_moveto(max(0, top - 12) / extent)
+        elif bottom > scroll_bottom:
+            viewport.yview_moveto((bottom - viewport.winfo_height() + 12) / extent)
+
+    def schedule_reveal(_event=None):
+        nonlocal pending
+        if pending is None:
+            pending = viewport.after_idle(reveal_focus)
+
+    def cancel_reveal(_event=None):
+        if pending is not None:
+            viewport.after_cancel(pending)
+
+    win.bind("<MouseWheel>", wheel)
+    win.bind("<Button-4>", lambda _event=None: viewport.yview_scroll(-1, "units"))
+    win.bind("<Button-5>", lambda _event=None: viewport.yview_scroll(1, "units"))
+    win.bind("<Prior>", lambda _event=None: viewport.yview_scroll(-1, "pages"))
+    win.bind("<Next>", lambda _event=None: viewport.yview_scroll(1, "pages"))
+    win.bind("<FocusIn>", schedule_reveal, add="+")
+    viewport.bind("<Destroy>", cancel_reveal)
+    return viewport, pages_host
+
+
 def bubble(canvas, skin, box, tail, round_rect):
     x0, y0, x1, y1 = box
     colors = skin.colors

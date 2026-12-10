@@ -59,6 +59,7 @@ _EN = {
     "menu.to_clock": "Switch to clock",
     "menu.to_quota": "Switch to quota",
     "menu.to_usage": "Switch to token usage",
+    "menu.open_usage_report": "Open usage report",
     "menu.stop_alarm": "Stop alarm",
     "menu.pause_timer": "Pause timer",
     "menu.start_timer": "Start timer",

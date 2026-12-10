@@ -39,6 +39,7 @@ import ui_tokens
 import usage_budget
 import usage_pricing
 import usage_stats
+import window_geometry
 from token_ledger import usage_day
 from localization import LANGUAGE_NAMES, SUPPORTED_LANGUAGES, normalize_language, tr
 from app_version import APP_DISPLAY_NAME, APP_VERSION, INSTALL_MARKER_NAME, INSTALL_MARKER_VALUE
@@ -2149,6 +2150,7 @@ class UsagePet:
         return bool(
             (getattr(self, "pinned", False) or getattr(self, "_hover_open", False))
             and self.available_panels()
+            and not getattr(self, "_compact_display", False)
         )
 
     def _layout_metrics(self) -> tuple[int, int, int]:
@@ -2173,10 +2175,9 @@ class UsagePet:
         return win_w, bubble_h + SPRITE_H, bubble_h
 
     def _clamp_pos(self, x: int, y: int, w: int, h: int) -> tuple[int, int]:
-        sw = self.root.winfo_screenwidth()
-        sh = self.root.winfo_screenheight()
-        x = max(-w + 40, min(x, sw - 40))
-        y = max(-h + 40, min(y, sh - 40))
+        area = window_geometry.work_area(self.root, x + w // 2, y + h // 2)
+        x = max(area.left - w + 40, min(x, area.right - 40))
+        y = max(area.top - h + 40, min(y, area.bottom - 40))
         return x, y
 
     def _collapsed_origin(self) -> tuple[int, int]:
@@ -2227,45 +2228,48 @@ class UsagePet:
     def _apply_layout(self, initial: bool = False) -> None:
         if getattr(self, "_layout_busy", False):
             return
+        self._compact_display = False
         win_w, win_h, sprite_y = self._layout_metrics()
-        if (
-            not initial
-            and win_w == self._win_w
-            and win_h == self._win_h
-            and sprite_y == self._sprite_y
-        ):
-            return
         try:
             old_x = self.root.winfo_x()
             old_y = self.root.winfo_y()
         except tk.TclError:
             old_x, old_y = 48, 48
         old_cx = old_x + self._win_w // 2
-        new_x = old_cx - win_w // 2
-        new_y = old_y + self._sprite_y - sprite_y
+        initial_pos = None
         if initial:
             st = load_state()
             sx, sy = st.get("x"), st.get("y")
-            if isinstance(sx, int) and isinstance(sy, int):
-                new_x, new_y = sx, sy
-            else:
-                new_x, new_y = 48, 48
-            sw = self.root.winfo_screenwidth()
-            sh = self.root.winfo_screenheight()
-            new_x = max(0, min(new_x, max(0, sw - win_w)))
-            new_y = max(0, min(new_y, max(0, sh - win_h)))
+            initial_pos = (sx, sy) if isinstance(sx, int) and isinstance(sy, int) else (48, 48)
+        if sprite_y:
+            anchor = ((initial_pos[0] + SPRITE_W // 2, initial_pos[1] + SPRITE_H // 2) if initial_pos
+                      else (old_cx, old_y + self._sprite_y + SPRITE_H // 2))
+            area = window_geometry.work_area(self.root, *anchor)
+            if win_w > area.width or sprite_y + 52 > area.height:
+                self._compact_display = True
+                win_w, win_h, sprite_y = SPRITE_W, SPRITE_H, 0
+        if (not initial and not self._compact_display and
+                (win_w, win_h, sprite_y) == (self._win_w, self._win_h, self._sprite_y)):
+            return
+        new_x = old_cx - win_w // 2
+        new_y = old_y + self._sprite_y - sprite_y
+        if initial_pos is not None or self._compact_display:
+            if initial_pos is not None:
+                new_x, new_y = initial_pos
+            area = window_geometry.work_area(self.root, new_x + win_w // 2, new_y + win_h // 2)
+            new_x, new_y = area.position(new_x, new_y, win_w, win_h)
+            if (not initial and (new_x, new_y) == (old_x, old_y) and
+                    (win_w, win_h, sprite_y) == (self._win_w, self._win_h, self._sprite_y)):
+                return
+        elif sprite_y:
+            new_x, new_y = area.position(new_x, new_y, win_w, win_h)
         else:
             new_x, new_y = self._clamp_pos(new_x, new_y, win_w, win_h)
-            if sprite_y and self.active_panel() == "usage":
-                sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-                if 0 <= old_cx < sw and 0 <= old_y + self._sprite_y < sh:
-                    new_x = max(0, min(new_x, max(0, sw - win_w)))
-                    new_y = max(0, min(new_y, max(0, sh - win_h)))
         self._layout_busy = True
         previous_alpha = self._begin_layout_repaint(initial=initial)
         try:
             self._win_w, self._win_h, self._sprite_y = win_w, win_h, sprite_y
-            self._geom = f"{win_w}x{win_h}+{new_x}+{new_y}"
+            self._geom = window_geometry.geometry(win_w, win_h, new_x, new_y)
             self.canvas.config(width=win_w, height=win_h)
             self.root.geometry(self._geom)
             self._apply_chrome()
@@ -2581,7 +2585,7 @@ class UsagePet:
         self._last_drag_x = event.x_root
         new_x = wx + (event.x_root - sx)
         new_y = wy + (event.y_root - sy)
-        self._geom = f"{self._win_w}x{self._win_h}+{new_x}+{new_y}"
+        self._geom = window_geometry.geometry(self._win_w, self._win_h, new_x, new_y)
         self.root.geometry(f"+{new_x}+{new_y}")
 
     def on_release(self, event) -> None:
@@ -2623,6 +2627,7 @@ class UsagePet:
                         minutes = 5
                     self._set_countdown_minutes(minutes)
                     return
+        self._apply_layout()
         self.persist()
 
     def on_double(self, event) -> None:
@@ -2676,6 +2681,8 @@ class UsagePet:
                 )
             if "usage" in available and self.active_panel() != "usage":
                 add(_t("menu.to_usage", "切换到用量"), lambda: self._set_info_panel("usage"))
+            if "usage" in available:
+                add(_t("menu.open_usage_report", "打开用量报表"), self._open_usage_report)
             if getattr(self, "clock_enabled", {}).get("timer") and self.active_panel() == "clock":
                 state = clock_module.normalize_clock_state(getattr(self, "clock_state", {}))
                 running = bool(state.get("timer_running"))
@@ -2703,12 +2710,16 @@ class UsagePet:
         except tk.TclError:
             return
 
-    def _dismiss_context_menu(self, _event=None) -> None:
+    def _dismiss_context_menu(self, _event=None, *, restore_focus: bool = True) -> None:
         popup = getattr(self, "_context_menu", None)
         self._context_menu = None
         if popup is not None:
             try:
+                focused = popup.focus_displayof()
+                return_to = popup._previous_focus if focused is not None and focused.winfo_toplevel() == popup else None
                 popup.destroy()
+                if restore_focus and return_to is not None and not getattr(self, "_closing", False):
+                    self.root.after_idle(lambda: return_to.focus_force() if return_to.winfo_exists() else None)
             except tk.TclError:
                 pass
         if popup is not None and not getattr(self, "_closing", False) and not getattr(self, "pinned", False):
@@ -2721,73 +2732,54 @@ class UsagePet:
         if not getattr(self, "_menu_items", None) or not hasattr(getattr(self, "root", None), "winfo_screenwidth"):
             return False
         self._dismiss_context_menu()
-        ui = style()
-        card_bg = ui.get("inner", ui["settings_bg"])
-        accent = ui.get("accent", "#c94b4b")
-        accent_text = "#10243A" if ui.get("decoration") == "circuit" else "#ffffff"
+        skin = ui_tokens.theme(style())
+        colors = skin.colors
         popup = tk.Toplevel(self.root)
+        popup._previous_focus = self.root.focus_get() or self.canvas
         self._context_menu = popup
         popup.withdraw()
         popup.overrideredirect(True)
         popup.attributes("-topmost", True)
-        popup.configure(bg=ui["bubble_outline"])
-        shell = tk.Frame(popup, bg=card_bg, highlightbackground=ui["bubble_outline"], highlightthickness=1, bd=0)
-        shell.pack(fill="both", expand=True, padx=1, pady=1)
-        header = tk.Frame(shell, bg=ui["bubble_fill"])
+        shell = tk.Frame(popup, bg=colors["surface_inner"], highlightbackground=colors["outline"], highlightthickness=1)
+        shell.pack(fill="both", expand=True)
+        header = tk.Frame(shell, bg=colors["surface"])
         header.pack(fill="x")
-        self._theme_decoration_mark(header, ui, bg=ui["bubble_fill"], width=52, height=28).pack(side="left", padx=(6, 0), pady=2)
-        tk.Label(header, text=tr(self.language, "menu.title", "宠物菜单"), bg=ui["bubble_fill"], fg=ui.get("pct") or ui["settings_text"], font=ui["font_title"], anchor="w", padx=9, pady=6).pack(side="left", fill="x", expand=True)
-        tk.Frame(shell, height=2, bg=accent).pack(fill="x")
-        body = tk.Frame(shell, bg=card_bg)
-        body.pack(fill="both", expand=True, padx=6, pady=6)
-        buttons: list[tk.Button] = []
+        logo = self._skin_icon_photo(self.skin_id, 28)
+        tk.Label(header, image=logo or "", bg=colors["surface"]).pack(side="left", padx=8, pady=4)
+        tk.Label(header, text=tr(self.language, "menu.title", "宠物菜单"), bg=colors["surface"],
+                 fg=colors["text_strong"], font=skin.font("title"), anchor="w").pack(side="left", fill="x", expand=True)
+        area = window_geometry.work_area(popup, x, y)
+        viewport, body = ui_kit.scrollable(shell, popup, skin, width=240, height=1, background=colors["surface_inner"])
+        buttons = []
 
         def run(command) -> None:
-            self._dismiss_context_menu()
+            self._dismiss_context_menu(restore_focus=False)
             command()
 
         for kind, label, command, role in self._menu_items:
             if kind == "separator":
-                tk.Frame(body, height=1, bg=ui["bubble_outline"]).pack(fill="x", padx=5, pady=5)
+                tk.Frame(body, height=1, bg=colors["outline"]).pack(fill="x", padx=8, pady=4)
                 continue
-            danger = role == "danger"
-            primary = role == "primary"
-            normal_bg = accent if primary else card_bg
-            normal_fg = accent_text if primary else ((ui.get("bar_low") or "#ff6b6b") if danger else ui["settings_text"])
-            button = tk.Button(
-                body,
-                text=label,
-                command=lambda action=command: run(action),
-                bg=normal_bg,
-                fg=normal_fg,
-                activebackground=ui.get("settings_select", ui["bar_track"]),
-                activeforeground=ui["settings_text"],
-                font=ui["font_ui"],
-                anchor="w",
-                relief="flat",
-                bd=0,
-                highlightthickness=0,
-                padx=12,
-                pady=6,
-                cursor="hand2",
-                takefocus=True,
-            )
-            button.pack(fill="x", pady=1)
-            button.bind("<Enter>", lambda _e, b=button: b.configure(bg=ui.get("settings_select", ui["bar_track"]), fg=ui["settings_text"]))
-            button.bind("<Leave>", lambda _e, b=button, bg=normal_bg, fg=normal_fg: b.configure(bg=bg, fg=fg))
+            button = ui_kit.settings_button(body, skin, label, lambda action=command: run(action),
+                                            primary=role == "primary", danger=role == "danger",
+                                            anchor="w", justify="left", wraplength=max(72, min(216, area.width - 56)))
+            button.pack(fill="x", padx=4, pady=1)
             buttons.append(button)
         popup.bind("<Escape>", self._dismiss_context_menu)
-        popup.bind("<FocusOut>", lambda _e: popup.after(80, lambda: self._dismiss_context_menu() if popup.winfo_exists() and popup.focus_get() is None else None))
+        def dismiss_without_focus():
+            if self._context_menu is popup and popup.focus_get() is None:
+                self._dismiss_context_menu()
+
+        popup.bind("<FocusOut>", lambda _e=None: popup.after(80, dismiss_without_focus))
         popup.update_idletasks()
-        width, height = max(238, popup.winfo_reqwidth()), popup.winfo_reqheight()
-        screen_w, screen_h = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        px = max(4, min(int(x), screen_w - width - 4))
-        py = max(4, min(int(y), screen_h - height - 4))
-        popup.geometry(f"{width}x{height}+{px}+{py}")
+        viewport.configure(height=max(1, min(body.winfo_reqheight(), area.height - header.winfo_reqheight() - 2)))
+        popup.update_idletasks()
+        width, height, px, py = area.fit(x, y, popup.winfo_reqwidth(), popup.winfo_reqheight())
+        popup.geometry(window_geometry.geometry(width, height, px, py))
         popup.deiconify()
         popup.lift()
         if buttons:
-            buttons[0].focus_set()
+            buttons[0].focus_force()
         return True
 
     def _toggle_timer(self) -> None:
@@ -2844,41 +2836,38 @@ class UsagePet:
 
     def _themed_dialog(self, title: str, *, parent=None, urgent: bool = False):
         ui = style()
+        skin = ui_tokens.theme(ui)
+        colors = skin.colors
         owner = parent or self.root
+        previous_focus = owner.focus_get()
         dlg = tk.Toplevel(owner)
+        dlg.withdraw()
         dlg.title(title)
         dlg.attributes("-topmost", True)
         dlg.resizable(False, False)
         self._apply_app_icon(dlg)
-        content = self._themed_window_frame(dlg, title, urgent=urgent)
-        surface = ui.get("inner", ui["bubble_fill"])
-        card = tk.Frame(content, bg=surface, highlightbackground=ui["bubble_outline"], highlightthickness=1, bd=0)
-        card.pack(fill="both", expand=True, padx=14, pady=14)
-        body = tk.Frame(card, bg=surface)
-        body.pack(fill="both", expand=True, padx=16, pady=14)
-        return dlg, body, ui
+        content = self._themed_window_frame(dlg, title, urgent=urgent, portrait=self._skin_icon_photo(self.skin_id, 28))
+        card = tk.Frame(content, bg=colors["surface_inner"], highlightbackground=colors["outline"], highlightthickness=1)
+        card.pack(fill="both", expand=True, padx=12, pady=12)
+        viewport, page = ui_kit.scrollable(card, dlg, skin, width=332, height=1, background=colors["surface_inner"])
+        body = tk.Frame(page, bg=colors["surface_inner"])
+        body.pack(fill="x", padx=12, pady=12)
+        dlg._dialog_scroll = viewport, page
+
+        def dismiss(_event=None):
+            active = dlg.focus_displayof()
+            was_active = active is not None and active.winfo_toplevel() == dlg
+            dlg.destroy()
+            if was_active and previous_focus is not None:
+                owner.after_idle(lambda: previous_focus.focus_force() if previous_focus.winfo_exists() else None)
+
+        dlg._dismiss_notice = dismiss
+        dlg._theme_close_action = dismiss
+        dlg.protocol("WM_DELETE_WINDOW", dismiss)
+        return dlg, body, skin
 
     def _themed_dialog_button(self, parent: tk.Frame, text: str, command, *, primary: bool = False, danger: bool = False) -> tk.Button:
-        ui = style()
-        accent = (ui.get("bar_low") or ui["accent"]) if danger else ui["accent"]
-        fill = accent if primary or danger else ui.get("settings_select", ui.get("inner", ui["settings_bg"]))
-        foreground = "#ffffff" if danger else (("#10243A" if ui.get("decoration") == "circuit" else "#ffffff") if primary else ui["settings_text"])
-        return tk.Button(
-            parent,
-            text=text,
-            command=command,
-            bg=fill,
-            fg=foreground,
-            activebackground=ui.get("bar_track", fill),
-            activeforeground=ui["settings_text"],
-            font=ui["font_title"] if primary or danger else ui["font_ui"],
-            relief="flat",
-            bd=0,
-            highlightthickness=0,
-            padx=16,
-            pady=7,
-            cursor="hand2",
-        )
+        return ui_kit.settings_button(parent, ui_tokens.theme(style()), text, command, primary=primary, danger=danger)
 
     def _show_alarm_banner(self) -> None:
         if getattr(self, "_closing", False):
@@ -2893,20 +2882,20 @@ class UsagePet:
             except tk.TclError:
                 pass
         title = tr(self.language, "timer.done", "时间到")
-        dlg, body, ui = self._themed_dialog(title, urgent=True)
+        dlg, body, skin = self._themed_dialog(title, urgent=True)
         tk.Label(
             body,
             text=tr(self.language, "timer.done_body", "倒计时结束"),
-            bg=ui.get("inner", ui["settings_bg"]),
-            fg=ui.get("bar_low") or ui["accent"],
-            font=ui["font_title"],
+            bg=skin.colors["surface_inner"],
+            fg=skin.colors["danger_inner"],
+            font=skin.font("title"),
         ).pack(padx=22, pady=(16, 4))
         tk.Label(
             body,
             text=tr(self.language, "timer.done_hint", "点「关掉」或闹钟上的开始按钮即可停止。"),
-            bg=ui.get("inner", ui["settings_bg"]),
-            fg=ui["settings_text"],
-            font=ui["font_ui"],
+            bg=skin.colors["surface_inner"],
+            fg=skin.colors["text_inner"],
+            font=skin.font("body"),
             wraplength=260,
             justify="left",
         ).pack(padx=22, pady=(0, 10))
@@ -2933,7 +2922,7 @@ class UsagePet:
             return
         try:
             if dlg.winfo_exists():
-                dlg.destroy()
+                dlg._dismiss_notice()
         except tk.TclError:
             return
 
@@ -3046,11 +3035,10 @@ class UsagePet:
             drag["x"], drag["y"] = event.x_root - win.winfo_x(), event.y_root - win.winfo_y()
 
         def move(event) -> None:
-            width, height = win.winfo_width(), win.winfo_height()
-            screen_w, screen_h = win.winfo_screenwidth(), win.winfo_screenheight()
-            x = max(0, min(event.x_root - drag["x"], screen_w - width))
-            y = max(0, min(event.y_root - drag["y"], screen_h - height))
-            win.geometry(f"+{x}+{y}")
+            area = window_geometry.work_area(win, event.x_root, event.y_root)
+            fitted = area.fit(event.x_root - drag["x"], event.y_root - drag["y"],
+                              win.winfo_reqwidth(), win.winfo_reqheight())
+            win.geometry(window_geometry.geometry(*fitted))
 
         for widget in (titlebar, mark_label, title_label):
             widget.bind("<ButtonPress-1>", start)
@@ -3058,20 +3046,26 @@ class UsagePet:
         win.bind("<Escape>", lambda _e: getattr(win, "_theme_close_action", win.destroy)())
         return content
 
-    def _place_themed_window(self, win: tk.Toplevel, parent=None) -> None:
+    def _place_themed_window(self, win: tk.Toplevel, parent=None, *, position=None, take_focus=True) -> None:
         try:
             win.update_idletasks()
             owner = parent or self._front_parent()
+            owner_x, owner_y = owner.winfo_rootx(), owner.winfo_rooty()
+            area_point = position or (owner_x + owner.winfo_width() // 2, owner_y + owner.winfo_height() // 2)
+            area = window_geometry.work_area(win, *area_point)
+            if hasattr(win, "_dialog_scroll"):
+                viewport, page = win._dialog_scroll
+                chrome = win.winfo_reqheight() - viewport.winfo_reqheight()
+                viewport.configure(height=max(1, min(page.winfo_reqheight(), area.height - chrome - 8)))
+                win.update_idletasks()
             width, height = win.winfo_reqwidth(), win.winfo_reqheight()
-            screen_w, screen_h = win.winfo_screenwidth(), win.winfo_screenheight()
-            x = owner.winfo_rootx() + max(12, (owner.winfo_width() - width) // 2)
-            y = owner.winfo_rooty() + 48
-            x = max(8, min(x, screen_w - width - 8))
-            y = max(8, min(y, screen_h - height - 8))
-            win.geometry(f"+{x}+{y}")
+            x, y = position or (owner_x + max(12, (owner.winfo_width() - width) // 2), owner_y + 48)
+            win.geometry(window_geometry.geometry(*area.fit(x, y, width, height)))
+            win.deiconify()
             win.lift()
             win.attributes("-topmost", True)
-            win.focus_force()
+            if take_focus:
+                win.focus_force()
         except tk.TclError:
             pass
 
@@ -3091,9 +3085,8 @@ class UsagePet:
         self._note_activity()
         if self._settings is not None and self._settings.winfo_exists():
             self._sync_setting_vars()
-            self._settings.deiconify()
-            self._settings.lift()
-            self._settings.focus_force()
+            point = (self._settings.winfo_rootx(), self._settings.winfo_rooty())
+            self._place_themed_window(self._settings, self.root, position=point)
             return
         ui = style()
         lang = self.language
@@ -3149,55 +3142,7 @@ class UsagePet:
                                        lambda selected: change_language(selected))
         language_box.grid(row=1, column=1, sticky="ew")
 
-        scroll_host = tk.Frame(shell, bg=bg)
-        scroll_host.pack(fill="both", expand=True)
-        viewport = tk.Canvas(scroll_host, bg=bg, highlightthickness=0, bd=0, takefocus=False,
-                             width=440, height=min(405, max(220, win.winfo_screenheight() - 200)),
-                             yscrollincrement=12)
-        scrollbar = tk.Scrollbar(scroll_host, orient="vertical", command=viewport.yview,
-                                 takefocus=False, bg=colors["surface_inner"], troughcolor=colors["track"])
-        viewport.pack(side="left", fill="both", expand=True)
-
-        def update_scrollbar(first, last):
-            scrollbar.set(first, last)
-            needs_scroll = float(first) > 0 or float(last) < 1
-            if needs_scroll and not scrollbar.winfo_manager():
-                scrollbar.pack(side="right", fill="y", before=viewport, padx=(8, 0))
-            elif not needs_scroll and scrollbar.winfo_manager():
-                scrollbar.pack_forget()
-
-        viewport.configure(yscrollcommand=update_scrollbar)
-        pages_host = tk.Frame(viewport, bg=bg)
-        position = viewport.create_window(0, 0, window=pages_host, anchor="nw")
-        viewport.bind("<Configure>", lambda event: viewport.itemconfigure(position, width=event.width))
-        pages_host.bind("<Configure>", lambda _event: viewport.configure(scrollregion=viewport.bbox(position)))
-
-        def wheel(event):
-            if event.delta:
-                steps = int(event.delta / 120) or (1 if event.delta > 0 else -1)
-                viewport.yview_scroll(-3 * steps, "units")
-                return "break"
-
-        def reveal_focus(event):
-            widget = event.widget
-            if widget != win.focus_get() or not str(widget).startswith(str(pages_host) + "."):
-                return
-            if widget.winfo_height() <= 1:
-                return
-            offset = widget.winfo_rooty() - viewport.winfo_rooty()
-            visible = viewport.winfo_height()
-            extent = max(1, pages_host.winfo_height())
-            if offset < 0:
-                viewport.yview_moveto((viewport.canvasy(0) + offset - 8) / extent)
-            elif offset + widget.winfo_height() > visible:
-                viewport.yview_moveto((viewport.canvasy(0) + offset + widget.winfo_height() - visible + 12) / extent)
-
-        win.bind("<MouseWheel>", wheel)
-        win.bind("<Button-4>", lambda _event: viewport.yview_scroll(-1, "units"))
-        win.bind("<Button-5>", lambda _event: viewport.yview_scroll(1, "units"))
-        win.bind("<Prior>", lambda _event: viewport.yview_scroll(-1, "pages"))
-        win.bind("<Next>", lambda _event: viewport.yview_scroll(1, "pages"))
-        win.bind("<FocusIn>", reveal_focus, add="+")
+        viewport, pages_host = ui_kit.scrollable(shell, win, skin, width=440, height=405)
         pages: dict[str, tk.Frame] = {}
         current_page: tk.Frame | None = None
 
@@ -3244,6 +3189,23 @@ class UsagePet:
         for column in (0, 1):
             chips.grid_columnconfigure(column, weight=1, uniform="skin-card")
         self._skin_card_details = {}
+        _compact_cards = None
+
+        def fit_card(widget, compact: bool) -> None:
+            widget.configure(compound="left" if compact else "top", pady=4 if compact else 8,
+                             wraplength=max(40, min(156, widget.winfo_width() - (62 if compact else 24))))
+
+        def resize_cards(event) -> None:
+            nonlocal _compact_cards
+            compact = event.height < 150
+            if compact == _compact_cards:
+                return
+            _compact_cards = compact
+            for sid, chip in self._skin_chips.items():
+                icon = self._skin_icon_photo(sid, 28 if compact else 64)
+                chip.configure(image=icon or "")
+                fit_card(chip, compact)
+
         for i, spec in enumerate(list_skins()):
             sid = str(spec["id"])
             ready = spec["_ready"]
@@ -3256,8 +3218,10 @@ class UsagePet:
                 image=icon or "", compound="top", wraplength=156, justify="center",
             )
             card_button.pack(fill="both", expand=True)
+            card_button.bind("<Configure>", lambda _event, button=card_button: fit_card(button, bool(_compact_cards)))
             self._skin_chips[sid] = card_button
             self._skin_card_details[sid] = name, ready
+        viewport.bind("<Configure>", resize_cards, add="+")
         self._paint_skin_chips()
         hint(_t("skin.hint", "选择形象会同时更换角色、配色和标识。"))
 
@@ -3399,14 +3363,29 @@ class UsagePet:
         win._theme_close_action = win.destroy
         restore_geometry = getattr(self, "_settings_restore_geometry", None)
         self._settings_restore_geometry = None
-        if restore_geometry:
-            win.geometry(restore_geometry)
-        else:
-            self._place_themed_window(win, self.root)
+        self._place_themed_window(win, self.root, position=restore_geometry)
         win.update_idletasks()
         win.deiconify()
         win.lift()
         category_box.focus_force()
+        last_area = window_geometry.work_area(win, win.winfo_rootx(), win.winfo_rooty())
+        display_watch = None
+
+        def follow_display():
+            nonlocal last_area, display_watch
+            point = (win.winfo_rootx(), win.winfo_rooty())
+            area = window_geometry.work_area(win, *point)
+            if area != last_area:
+                last_area = area
+                self._place_themed_window(win, self.root, position=point, take_focus=False)
+            display_watch = win.after(1000, follow_display)
+
+        def stop_display_watch(event=None):
+            if event is not None and event.widget is win and display_watch is not None:
+                win.after_cancel(display_watch)
+
+        display_watch = win.after(1000, follow_display)
+        win.bind("<Destroy>", stop_display_watch, add="+")
 
     def _replace_settings_window(self) -> None:
         old = getattr(self, "_settings", None)
@@ -3414,7 +3393,7 @@ class UsagePet:
         if old is not None:
             try:
                 if old.winfo_exists():
-                    geometry = old.geometry()
+                    geometry = (old.winfo_rootx(), old.winfo_rooty())
             except tk.TclError:
                 old = None
         self._settings = None
@@ -3841,20 +3820,21 @@ class UsagePet:
     def _toast(self, text: str) -> None:
         title = tr(self.language, "generic.notice", "提示")
         parent = self._front_parent()
-        dlg, body, ui = self._themed_dialog(title, parent=parent)
-        tk.Label(
+        dlg, body, skin = self._themed_dialog(title, parent=parent)
+        message = tk.Label(
             body,
             text=text,
-            bg=ui.get("inner", ui["settings_bg"]),
-            fg=ui["settings_text"],
-            font=ui["font_ui"],
+            bg=skin.colors["surface_inner"],
+            fg=skin.colors["text_inner"],
+            font=skin.font("body"),
             wraplength=280,
             justify="left",
-        ).pack(fill="x", pady=(0, 12))
-        btn = self._themed_dialog_button(body, tr(self.language, "generic.ok", "好"), dlg.destroy, primary=True)
+        )
+        message.pack(fill="x", pady=(0, 12))
+        message.bind("<Configure>", lambda event: message.configure(wraplength=max(1, event.width - 4)))
+        btn = self._themed_dialog_button(body, tr(self.language, "generic.ok", "好"), dlg._dismiss_notice, primary=True)
         btn.pack(fill="x")
-        dlg.bind("<Return>", lambda _e: dlg.destroy())
-        dlg.bind("<Escape>", lambda _e: dlg.destroy())
+        dlg.bind("<Return>", dlg._dismiss_notice)
         dlg.transient(parent)
         self._place_themed_window(dlg, parent)
 
@@ -3862,8 +3842,8 @@ class UsagePet:
         remove_program = validated_self_delete_dir() is not None
         parent = self._settings if self._settings is not None and self._settings.winfo_exists() else self.root
         title = tr(self.language, "purge.title", "清除本机数据")
-        dlg, body, ui = self._themed_dialog(title, parent=parent, urgent=True)
-        tk.Label(
+        dlg, body, skin = self._themed_dialog(title, parent=parent, urgent=True)
+        message = tk.Label(
             body,
             text=tr(self.language, "purge.body_portable" if remove_program else "purge.body_source", (
                 "将删除自启、桌面快捷方式、额度快照和本地用量数据，然后退出宠物。\n"
@@ -3874,31 +3854,34 @@ class UsagePet:
                     else "源码 clone 或未验证目录请自行删除。"
                 )
             )),
-            bg=ui.get("inner", ui["settings_bg"]),
-            fg=ui["settings_text"],
-            font=ui["font_ui"],
+            bg=skin.colors["surface_inner"],
+            fg=skin.colors["text_inner"],
+            font=skin.font("body"),
             wraplength=300,
             justify="left",
-        ).pack(fill="x", pady=(0, 14))
-        row = tk.Frame(body, bg=ui.get("inner", ui["settings_bg"]))
+        )
+        message.pack(fill="x", pady=(0, 14))
+        message.bind("<Configure>", lambda event: message.configure(wraplength=max(1, event.width - 4)))
+        row = tk.Frame(body, bg=skin.colors["surface_inner"])
         row.pack(fill="x")
 
         def cancel() -> None:
-            dlg.destroy()
+            dlg._dismiss_notice()
 
         def confirm() -> None:
             dlg.destroy()
             self._run_purge()
 
         dlg._theme_close_action = cancel
-        self._themed_dialog_button(row, tr(self.language, "generic.cancel", "取消"), cancel).pack(side="right")
+        cancel_button = self._themed_dialog_button(row, tr(self.language, "generic.cancel", "取消"), cancel)
+        cancel_button.pack(fill="x", pady=(0, 8))
         confirm_text = tr(self.language, "purge.full", "完整卸载并退出") if remove_program else tr(self.language, "purge.clear", "清除并退出")
-        self._themed_dialog_button(row, confirm_text, confirm, danger=True).pack(side="right", padx=(0, 8))
+        self._themed_dialog_button(row, confirm_text, confirm, danger=True).pack(fill="x")
         dlg.bind("<Escape>", lambda _e: cancel())
         dlg.transient(parent)
-        dlg.grab_set()
-        dlg.focus_force()
         self._place_themed_window(dlg, parent)
+        dlg.grab_set()
+        cancel_button.focus_force()
 
     def _run_purge(self) -> None:
         if hasattr(self, "_usage"):
