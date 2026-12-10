@@ -73,6 +73,8 @@ mixed-DPI or hot-plug check.
 - `usage_csv.py`: daily CSV aggregation and spreadsheet-safe text fields
 - `usage_pricing.py` and `pricing.json`: offline API-equivalent token cost estimates and their public sources
 - `usage_budget.py`: daily budget thresholds and persisted notification state
+- `quota_panel.py` and `clock_panel.py`: display and hit targets for the two panels
+- `first_run.py`: local installation discovery for the first-run guide
 - `ui_tokens.py` and `ui_kit.py`: usage theme tokens and canvas controls
 - `window_geometry.py`: monitor work areas and window bounds
 - `app_update.py`: GitHub Release check and verified portable update

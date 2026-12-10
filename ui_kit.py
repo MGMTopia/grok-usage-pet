@@ -262,6 +262,27 @@ def panel_button(canvas, skin, box, label, hover, pressed, focus, *, selected=Fa
              selected=selected, disabled=disabled)
 
 
+def meter_bar(canvas, box, *, track, fills, rounded, round_rect, loading=None):
+    x, y, width, height = box
+
+    def strip(left, right, color):
+        if rounded:
+            round_rect(canvas, left, y, right, y + height, height / 2, fill=color, outline="")
+        else:
+            canvas.create_rectangle(left, y, right, y + height, fill=color, outline="")
+
+    strip(x, x + width, track)
+    for pct, color in fills:
+        if pct > 0:
+            strip(x, x + min(width, max(2, round(width * pct / 100))), color)
+    if loading is not None:
+        offset, length, shade, spinner, phase = loading
+        strip(x + offset, x + offset + length, shade)
+        cx, cy = x + width - 10, y + height / 2
+        canvas.create_arc(cx - 5, cy - 5, cx + 5, cy + 5, start=phase, extent=270,
+                          style=tk.ARC, outline=spinner, width=2)
+
+
 def tooltip(canvas, skin, box, lines, fonts, line_height, *, rounded, round_rect):
     x, y, width, height = box
     colors = skin.colors

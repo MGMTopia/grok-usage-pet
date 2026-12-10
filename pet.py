@@ -28,6 +28,7 @@ else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import fetch_usage as fu
+import first_run
 import cursor_hooks
 import local_usage_sources
 import skin_catalog
@@ -1902,6 +1903,7 @@ def pointer_over_pet_content(
 class UsagePet:
     def __init__(self, *, preview_snapshot: dict | None = None, auto_close_ms: int | None = None) -> None:
         self._preview_mode = preview_snapshot is not None
+        self._onboarding_pending = not self._preview_mode and not STATE_FILE.exists()
         self.snap: dict | None = preview_snapshot
         self.error: str | None = None
         self._quota_cached = False
@@ -2039,23 +2041,99 @@ class UsagePet:
         self.root.geometry(self._geom)
         self.root.after(100, self._poll_fetch_results)
         self.root.after(100, self._poll_update_results)
-        if not self._preview_mode:
-            self.root.after(12_000, self._auto_check_update)
         if self._preview_mode:
             if auto_close_ms is not None:
                 self.root.after(max(500, auto_close_ms), self.quit)
+        elif self._onboarding_pending:
+            self.root.after_idle(self._show_first_run)
         else:
-            self.refresh_now()
-            self.root.after(100, self._poll_usage)
+            self._start_panel_refreshes()
         self.root.after(TICK_MS, self.animate)
         self.root.after(400, self.watch_raise)
         self.root.after(200, self._force_front)
         self.root.after(700, self._arm_hover)
 
+    def _start_panel_refreshes(self) -> None:
+        self.refresh_now()
+        self.root.after(100, self._poll_usage)
+        self.root.after(12_000, self._auto_check_update)
+
+    def _show_first_run(self, choices=None) -> None:
+        defaults = {
+            "quota": quota_sources_enabled(self.enabled),
+            "usage": self.usage_state["enabled"],
+            "clock": any(self.clock_enabled.values()),
+        }
+        lang = self.language
+        title = tr(lang, "first_run.title", "设置桌面宠物")
+        dlg, body, skin = self._themed_dialog(title)
+        self._onboarding_dialog = dlg
+        colors = skin.colors
+        bg = colors["surface_inner"]
+        detected = first_run.detected_tools()
+        detection = (tr(lang, "first_run.detected", "本机检测到：{tools}", tools=", ".join(detected))
+                     if detected else tr(lang, "first_run.no_tools", "未检测到支持的工具，仍可选择显示的板块。"))
+        for message in (detection, tr(lang, "first_run.choose", "选择桌宠要显示的板块。")):
+            label = tk.Label(body, text=message, bg=bg, fg=colors["text_inner"], font=skin.font("body"),
+                             justify="left", anchor="w", wraplength=280)
+            label.pack(fill="x", pady=(0, 8))
+            label.bind("<Configure>", lambda event, widget=label: widget.configure(wraplength=max(1, event.width - 4)))
+
+        def set_language(selected: str) -> None:
+            if selected != self.language:
+                self.language = selected
+                next_choices = {key: var.get() for key, var in variables.items()}
+                dlg.destroy()
+                self._show_first_run(next_choices)
+
+        languages = [(key, LANGUAGE_NAMES[key]) for key in SUPPORTED_LANGUAGES]
+        ui_kit.settings_select(body, skin, lang, languages, set_language).pack(fill="x", pady=(0, 8))
+        variables = {}
+        for key, label in (
+            ("quota", "额度 · 使用现有登录并联网查询"),
+            ("usage", "Token 用量 · 读取本机用量记录"),
+            ("clock", "时钟 · 显示时间和计时工具"),
+        ):
+            var = tk.BooleanVar(dlg, value=(choices or defaults)[key])
+            variables[key] = var
+            ui_kit.settings_switch(body, skin, tr(lang, f"first_run.{key}", label), var, lambda: None,
+                                   round_rect=canvas_round_rect)
+
+        def finish(apply: bool) -> None:
+            if not self._onboarding_pending:
+                return
+            if apply:
+                if not variables["quota"].get():
+                    self.enabled.update(dict.fromkeys(self.enabled, False))
+                if not variables["clock"].get():
+                    self.clock_enabled.update(dict.fromkeys(self.clock_enabled, False))
+                self.usage_state["enabled"] = variables["usage"].get()
+            self.persist()
+            self._onboarding_pending = False
+            dlg.destroy()
+            self._rebuild_menu()
+            self._apply_layout()
+            self.draw()
+            self._start_panel_refreshes()
+
+        ui_kit.settings_button(body, skin, tr(lang, "first_run.apply", "应用选择"),
+                               lambda: finish(True), primary=True).pack(fill="x", pady=(8, 4))
+        skip = ui_kit.settings_button(body, skin, tr(lang, "first_run.skip", "保留默认设置"), lambda: finish(False))
+        skip.pack(fill="x")
+        dlg._theme_close_action = lambda: finish(False)
+        dlg.protocol("WM_DELETE_WINDOW", dlg._theme_close_action)
+        self._place_themed_window(dlg, self.root)
+        dlg.grab_set()
+        skip.focus_force()
+
     def _arm_hover(self) -> None:
         self._hover_armed = True
 
     def _force_front(self) -> None:
+        guide = getattr(self, "_onboarding_dialog", None)
+        if getattr(self, "_onboarding_pending", False) and guide is not None and guide.winfo_exists():
+            guide.lift()
+            return
         self.root.deiconify()
         self.root.geometry(self._geom)
         self.root.lift()
@@ -3903,7 +3981,7 @@ class UsagePet:
 
     def refresh_now(self) -> None:
         host = getattr(self, "_modules", None)
-        if self._busy or self._closing:
+        if self._busy or self._closing or getattr(self, "_onboarding_pending", False):
             return
         if host is not None:
             if not host.wants_refresh(self.enabled):
@@ -4713,70 +4791,29 @@ class UsagePet:
         ui_kit.tooltip(c, self._usage_theme(ui), (tx, ty, width, height), chunks, (font_n, font_b), line_h,
                        rounded=ui.get("tip_style") != "square", round_rect=canvas_round_rect)
 
-    def _draw_spinner(self, cx: float, cy: float, radius: float = 6, color: str | None = None) -> None:
-        if color is None:
-            color = style()["spinner"]
-        start = (-self._tick * 16) % 360
-        self.canvas.create_arc(
-            cx - radius,
-            cy - radius,
-            cx + radius,
-            cy + radius,
-            start=start,
-            extent=270,
-            style=tk.ARC,
-            outline=color,
-            width=2,
-        )
-
-    def _fill_bar(self, x: int, y: int, w: int, h: int, pct: float, fill: str, cute: bool) -> None:
-        if pct <= 0:
-            return
-        fw = max(2, int(round(w * pct / 100.0)))
-        x2 = x + min(w, fw)
-        if cute:
-            canvas_round_rect(self.canvas, x, y, x2, y + h, h / 2, fill=fill, outline="")
-        else:
-            self.canvas.create_rectangle(x, y, x2, y + h, fill=fill, outline="")
-
     def _bar(self, x: int, y: int, w: int, h: int, remaining, layers=None) -> None:
-        c = self.canvas
         ui = style()
-        cute = ui.get("bar_style") != "square"
-        if cute:
-            canvas_round_rect(c, x, y, x + w, y + h, h / 2, fill=ui["bar_track"], outline="")
-        else:
-            c.create_rectangle(x, y, x + w, y + h, fill=ui["bar_track"], outline="")
-        fills: list[tuple[float, str, str]] = []
-        for layer in layers or []:
+        fills = []
+        for layer in layers or ():
             rem = layer.get("remaining")
-            if rem is None:
-                continue
-            pct = max(0.0, min(100.0, float(rem)))
-            tone = layer.get("tone") or "dark"
-            color = remaining_bar_fill(pct, ui, tone=tone)
-            fills.append((pct, color, tone))
-        if fills:
-            for pct, color, _tone in sorted(
-                fills, key=lambda item: (-item[0], 0 if item[2] == "light" else 1)
-            ):
-                self._fill_bar(x, y, w, h, pct, color, cute)
-            return
-        if remaining is None:
+            if rem is not None:
+                pct = max(0.0, min(100.0, float(rem)))
+                tone = layer.get("tone") or "dark"
+                fills.append((pct, tone))
+        fills.sort(key=lambda item: (-item[0], item[1] != "light"))
+        if not fills and remaining is not None:
+            fills.append((max(0.0, min(100.0, float(remaining))), None))
+        loading = None
+        if not fills:
             pulse = 0.55 + 0.25 * math.sin(self._tick / 7.0)
-            fill = _blend_hex(ui["bar_track"], ui.get("spinner") or ui["bar_ok"], pulse)
+            spinner = ui.get("spinner") or ui["bar_ok"]
+            shade = _blend_hex(ui["bar_track"], spinner, pulse)
             sweep = int((w - 22) * (0.35 + 0.2 * math.sin(self._tick / 8.0)))
             offset = int((w - 22 - sweep) * (0.5 + 0.5 * math.sin(self._tick / 11.0)))
-            x1 = x + offset
-            x2 = x + offset + max(8, sweep)
-            if cute:
-                canvas_round_rect(c, x1, y, x2, y + h, h / 2, fill=fill, outline="")
-            else:
-                c.create_rectangle(x1, y, x2, y + h, fill=fill, outline="")
-            self._draw_spinner(x + w - 10, y + h / 2, radius=5)
-            return
-        pct = max(0.0, min(100.0, float(remaining)))
-        self._fill_bar(x, y, w, h, pct, remaining_bar_fill(pct, ui), cute)
+            loading = offset, max(8, sweep), shade, spinner, (-self._tick * 16) % 360
+        ui_kit.meter_bar(self.canvas, (x, y, w, h), track=ui["bar_track"],
+                         fills=((pct, remaining_bar_fill(pct, ui, tone=tone)) for pct, tone in fills),
+                         rounded=ui.get("bar_style") != "square", round_rect=canvas_round_rect, loading=loading)
 
     def run(self) -> None:
         print("entering mainloop", flush=True)
