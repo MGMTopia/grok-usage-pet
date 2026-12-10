@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 0.4.1 — 2026-12-10
+## 0.4.1 — 2026-12-11
 
 - Export daily token totals to CSV from Settings or the offline usage report. CSV uses UTF-8 with a BOM and respects the report date range and project-name privacy setting.
 - Set a daily token budget with reminders at 80% and 100%. Reminders respect the day boundary, can be muted for the day, and wait for direct interaction to finish.
