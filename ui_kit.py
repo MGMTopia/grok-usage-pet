@@ -261,6 +261,26 @@ def panel_button(canvas, skin, box, label, hover, pressed, focus, *, disabled=Fa
     _control(canvas, skin, box, label, hovered=hover, pressed=pressed, focus=focus, disabled=disabled)
 
 
+def tooltip(canvas, skin, box, lines, fonts, line_height, *, rounded, round_rect):
+    x, y, width, height = box
+    colors = skin.colors
+    if rounded:
+        round_rect(canvas, x, y, x + width, y + height, 8, fill=colors["tip_surface"],
+                   outline=colors["tip_outline"], width=1)
+    else:
+        canvas.create_rectangle(x, y, x + width, y + height, fill=colors["tip_surface"],
+                                outline=colors["tip_outline"], width=1)
+    line_y = y + 8
+    for item in lines:
+        if item is None:
+            line_y += 6
+            continue
+        piece, title = item
+        canvas.create_text(x + 10, line_y, text=piece, fill=colors["tip_text"],
+                           font=fonts[int(title)], anchor="nw")
+        line_y += line_height
+
+
 def empty_state(canvas, skin, x, y, width, message):
     canvas.create_text(x, y, width=width, anchor="nw", text=message,
                        font=skin.font("body"), fill=skin.colors["text"])

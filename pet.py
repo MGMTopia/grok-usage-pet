@@ -33,6 +33,7 @@ import local_usage_sources
 import skin_catalog
 import app_update
 import info_modules
+import quota_panel
 import clock_module
 import ui_kit
 import ui_tokens
@@ -60,7 +61,6 @@ from pet_view_model import (
     POOL_META,
     QUOTA_FAQ_URL,
     build_pools,
-    format_pool_pct,
     pool_remainings,
     pool_tip_lines,
     remaining_bar_level,
@@ -1930,7 +1930,8 @@ class UsagePet:
         self._usage_budget_notice = None
         self._usage_report_due = False
         self._usage_report_options = None
-        self._usage_focus = None
+        self._panel_focus = None
+        self._keyboard_tip = None
         self._usage_theme_cache = None
         self._hover_since = 0.0
         self._modules = info_modules.default_host(self._usage)
@@ -2021,10 +2022,11 @@ class UsagePet:
             self.root.bind(seq, fn)
 
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
-        self.canvas.bind("<Tab>", self._usage_tab_key)
-        self.canvas.bind("<Shift-Tab>", lambda event: self._usage_tab_key(event, backwards=True))
-        self.canvas.bind("<Return>", self._usage_activate_key)
-        self.canvas.bind("<space>", self._usage_activate_key)
+        self.canvas.bind("<Tab>", self._panel_tab_key)
+        self.canvas.bind("<Shift-Tab>", lambda event: self._panel_tab_key(event, backwards=True))
+        self.canvas.bind("<Return>", self._panel_activate_key)
+        self.canvas.bind("<space>", self._panel_activate_key)
+        self.canvas.bind("<Escape>", self._close_panel_tip)
         self._load_sprites()
         self._play_oneshot("waving")
         self._note_activity()
@@ -2490,6 +2492,7 @@ class UsagePet:
             self._hover = "pet"
             self.draw()
             return
+        self._keyboard_tip = None
         target = self._hit_target(event.x, event.y)
         if target != self._hover:
             self._hover = target
@@ -2548,15 +2551,6 @@ class UsagePet:
         for key, x0, y0, x1, y1 in getattr(self, "_panel_hits", []):
             if x0 <= x <= x1 and y0 <= y <= y1:
                 return key
-        if self.bars_visible() and self.active_panel() == "quota":
-            ui = style()
-            rows = self.visible_rows()
-            tabs = len(self.available_panels()) > 1
-            origin = ui["bubble_top"] + (clock_module.PANEL_TAB_H if tabs else 0)
-            for i, key in enumerate(rows):
-                top = origin + i * ui["row_h"]
-                if top <= y < top + ui["row_h"]:
-                    return key
         x0, y0, x1, y1 = self._sprite_box
         if x0 <= x < x1 and y0 <= y < y1:
             return "pet"
@@ -2566,10 +2560,11 @@ class UsagePet:
         self._note_activity()
         self._press_root = (event.x_root, event.y_root)
         self._press_hit = self._hit_target(event.x, event.y)
-        if "usage" in self.available_panels():
+        if self.available_panels():
             self.canvas.focus_set()
-            key = self._press_hit or ""
-            self._usage_focus = key if key.startswith("tab:") or key in USAGE_ACTIONS else None
+            self._keyboard_tip = None
+            key = self._press_hit
+            self._panel_focus = key if self._panel_key_enabled(key) else None
         self._drag = (event.x_root, event.y_root, self.root.winfo_x(), self.root.winfo_y())
         self._last_drag_x = event.x_root
         self._drag_dx = 0
@@ -2640,6 +2635,7 @@ class UsagePet:
         self._note_activity()
         available = self.available_panels()
         self.info_panel = clamp_info_panel(panel, available)
+        self._keyboard_tip = None
         if self.info_panel == "usage":
             self._refresh_usage()
         self.persist()
@@ -3961,7 +3957,7 @@ class UsagePet:
             self._usage_budget_notice = None
         if key == "enabled" and not value:
             self._usage.stop()
-            self._usage_focus = None
+            self._panel_focus = None
             self._usage_report_due = False
             self._usage_report_options = None
         elif key != "hide_projects":
@@ -4228,25 +4224,41 @@ class UsagePet:
         self._deliver_usage_budget()
         self.root.after(150, self._poll_usage)
 
-    def _usage_tab_key(self, _event, *, backwards: bool = False):
-        if "usage" not in self.available_panels():
+    def _panel_key_enabled(self, key):
+        if key is None:
+            return False
+        return key.startswith("tab:") or key in USAGE_ACTIONS or key in BUBBLE_ROWS
+
+    def _close_panel_tip(self, _event=None):
+        self._keyboard_tip = None
+        self.draw()
+        return "break"
+
+    def _panel_tab_key(self, _event, *, backwards: bool = False):
+        if not self.available_panels():
             return None
         if not self.bars_visible():
             self._reveal_bars(jump=False)
             self.draw()
         self._cancel_collapse()
-        keys = [key for key, *_box in self._panel_hits if key.startswith("tab:") or key in USAGE_ACTIONS]
+        keys = [key for key, *_box in self._panel_hits if self._panel_key_enabled(key)]
+        self._keyboard_tip = None
         if keys:
             step = -1 if backwards else 1
-            index = keys.index(self._usage_focus) + step if self._usage_focus in keys else (len(keys) - 1 if backwards else 0)
-            self._usage_focus = keys[index % len(keys)]
+            index = keys.index(self._panel_focus) + step if self._panel_focus in keys else (len(keys) - 1 if backwards else 0)
+            self._panel_focus = keys[index % len(keys)]
             self.draw()
         return "break"
 
-    def _usage_activate_key(self, _event):
-        key = getattr(self, "_usage_focus", None)
+    def _panel_activate_key(self, _event):
+        key = getattr(self, "_panel_focus", None)
         if self.bars_visible() and key and key.startswith("tab:"):
+            self._keyboard_tip = None
             self._set_info_panel(key.split(":")[1])
+            return "break"
+        if self.bars_visible() and self.active_panel() == "quota" and key in self.visible_rows():
+            self._keyboard_tip = None if self._keyboard_tip == key else key
+            self.draw()
             return "break"
         if self.bars_visible() and self.active_panel() == "usage" and key == "usage:report":
             self._open_usage_report()
@@ -4381,62 +4393,26 @@ class UsagePet:
             c.create_text(cx, sprite_y + 70, text=":)", font=("Segoe UI", 18, "bold"))
             self._sprite_box = (cx - 48, sprite_y + 20, cx + 48, sprite_y + 120)
 
+        self._panel_hits = []
         if self.bars_visible():
             self._draw_bubble()
         if getattr(self, "_usage_budget_notice", None):
             self._draw_usage_budget_notice()
-        if self._hover in BUBBLE_ROWS or str(self._hover or "").startswith(("tmr_", "tab:", "usage:")):
+        if self.bars_visible() and (self._keyboard_tip or self._hover in BUBBLE_ROWS
+                                    or str(self._hover or "").startswith(("tmr_", "tab:", "usage:"))):
             self._draw_reset_tip()
 
     def _pools(self) -> dict:
         return build_pools(self.snap, language=self.language, cached=getattr(self, "_quota_cached", False))
 
     def _draw_panel_tabs(self, c, x0: int, x1: int, y0: int, ui: dict) -> int:
-        if "usage" in self.available_panels():
-            labels = (("clock", tr(self.language, "tab.clock", "时钟")),
-                      ("quota", tr(self.language, "tab.quota", "额度")),
-                      ("usage", tr(self.language, "tab.usage", "用量")))
-            visible = tuple((key, label) for key, label in labels if key in self.available_panels())
-            self._panel_hits.extend(ui_kit.tabs(c, self._usage_theme(ui), x0, x1, y0, visible, self.active_panel(),
-                                                self._hover, getattr(self, "_press_hit", None), self._usage_focus))
-            return y0 + clock_module.PANEL_TAB_H
-        pad = 14
-        track_y = y0 + 2
-        track_h = clock_module.PANEL_TAB_H - 6
-        tx0, tx1 = x0 + pad, x1 - pad
-        mid = (tx0 + tx1) / 2
-        rounded = ui.get("bar_style") != "square"
-        inner = ui.get("inner") or ui["bar_track"]
-        if rounded:
-            canvas_round_rect(c, tx0, track_y, tx1, track_y + track_h, track_h / 2, fill=inner, outline="")
-        else:
-            c.create_rectangle(tx0, track_y, tx1, track_y + track_h, fill=inner, outline=ui["bubble_outline"])
-        active = self.active_panel()
-        for pid, label, left, right in (
-            ("clock", tr(self.language, "tab.clock", "时钟"), tx0, mid),
-            ("quota", tr(self.language, "tab.quota", "额度"), mid, tx1),
-        ):
-            on = pid == active
-            if on:
-                if rounded:
-                    canvas_round_rect(
-                        c, left + 3, track_y + 2, right - 3, track_y + track_h - 2,
-                        (track_h - 4) / 2, fill=ui["accent"], outline="",
-                    )
-                else:
-                    c.create_rectangle(left + 2, track_y + 2, right - 2, track_y + track_h - 2, fill=ui["accent"], outline="")
-            if on:
-                text_fill = "#10243A" if ui.get("decoration") == "circuit" else "#ffffff"
-            else:
-                text_fill = ui["label"]
-            c.create_text(
-                (left + right) / 2,
-                track_y + track_h / 2,
-                text=label,
-                fill=text_fill,
-                font=ui["font_title"],
-            )
-            self._panel_hits.append((f"tab:{pid}", int(left), int(track_y), int(right), int(track_y + track_h)))
+        labels = (("clock", tr(self.language, "tab.clock", "时钟")),
+                  ("quota", tr(self.language, "tab.quota", "额度")),
+                  ("usage", tr(self.language, "tab.usage", "用量")))
+        available = self.available_panels()
+        visible = tuple((key, label) for key, label in labels if key in available)
+        self._panel_hits.extend(ui_kit.tabs(c, self._usage_theme(ui), x0, x1, y0, visible, self.active_panel(),
+                                            self._hover, getattr(self, "_press_hit", None), self._panel_focus))
         return y0 + clock_module.PANEL_TAB_H
 
     def _alarm_hand(self, c, cx: float, cy: float, length: float, angle: float, color: str, width: float) -> None:
@@ -4627,12 +4603,13 @@ class UsagePet:
 
     def _ui_fonts(self):
         ui = style()
-        key = (tuple(ui["font"]), tuple(ui["font_title"]))
+        skin = self._usage_theme(ui)
+        key = (skin.font("body"), skin.font("title"))
         cached = getattr(self, "_tk_font_cache", None)
         if cached is not None and cached[0] == key:
             return cached[1], cached[2]
-        body = tkfont.Font(font=ui["font"])
-        title = tkfont.Font(font=ui["font_title"])
+        body = tkfont.Font(root=self.canvas, font=key[0])
+        title = tkfont.Font(root=self.canvas, font=key[1])
         self._tk_font_cache = (key, body, title)
         return body, title
 
@@ -4677,12 +4654,12 @@ class UsagePet:
             key = "usage:budget_mute"
             label = tr(lang, "usage.budget_unmute", "取消今日静音") if muted else tr(lang, "usage.budget_mute", "今日静音")
             ui_kit.panel_button(c, skin, mute, label, self._hover == key,
-                                getattr(self, "_press_hit", None) == key, self._usage_focus == key)
+                                getattr(self, "_press_hit", None) == key, self._panel_focus == key)
             self._panel_hits.append((key, *mute))
         button = (right - 116, button_y, right, button_y + 24)
         label = tr(lang, "usage.report_preparing", "正在生成报表…") if busy else tr(lang, "usage.report", "打开报表 ›")
         ui_kit.panel_button(c, skin, button, label, self._hover == "usage:report",
-                             getattr(self, "_press_hit", None) == "usage:report", self._usage_focus == "usage:report",
+                             getattr(self, "_press_hit", None) == "usage:report", self._panel_focus == "usage:report",
                              disabled=busy or self._preview_mode)
         self._panel_hits.append(("usage:report", *button))
         grok, missing, cursor = view.spend if view is not None else (None, 0, 0)
@@ -4774,45 +4751,13 @@ class UsagePet:
             return
         c = self.canvas
         ui = style()
-        rounded = ui.get("bubble_style") != "classic"
         y0 = ui["bubble_top"]
-        _w, _h, bubble_h = self._layout_metrics()
-        y1 = bubble_h
+        _w, _h, y1 = self._layout_metrics()
         x0, x1 = 10, self._win_w - 10
-        r = ui.get("radius") or 0
         cx = self._win_w // 2
-        if panel == "usage":
-            ui_kit.bubble(c, self._usage_theme(ui), (x0, y0, x1, y1), cx, canvas_round_rect)
+        ui_kit.bubble(c, self._usage_theme(ui), (x0, y0, x1, y1), cx, canvas_round_rect)
+        if panel in ("usage", "quota"):
             self._draw_decoration(cx, y0)
-        elif rounded:
-            canvas_round_rect(
-                c, x0 + 3, y0 + 4, x1 + 3, y1 + 4, r,
-                fill=ui["bubble_shadow"], outline="",
-            )
-            canvas_round_rect(
-                c, x0, y0, x1, y1, r,
-                fill=ui["bubble_fill"], outline=ui["bubble_outline"], width=2,
-            )
-            c.create_polygon(
-                cx - 12, y1 - 8,
-                cx + 12, y1 - 8,
-                cx, y1 + 12,
-                fill=ui["bubble_outline"], outline=ui["bubble_outline"],
-            )
-            c.create_polygon(
-                cx - 10, y1 - 10,
-                cx + 10, y1 - 10,
-                cx, y1 + 10,
-                fill=ui["bubble_fill"], outline=ui["bubble_fill"],
-            )
-            if panel == "quota":
-                self._draw_decoration(cx, y0)
-        else:
-            c.create_rectangle(x0, y0, x1, y1, fill=ui["bubble_fill"], outline=ui["bubble_outline"], width=1)
-            c.create_polygon(
-                cx - 8, y1, cx + 8, y1, cx, y1 + 10,
-                fill=ui["bubble_fill"], outline=ui["bubble_fill"],
-            )
         tabs = len(self.available_panels()) > 1
         content_top = self._draw_panel_tabs(c, x0, x1, y0, ui) if tabs else y0
         if panel == "clock":
@@ -4821,59 +4766,10 @@ class UsagePet:
         if panel == "usage":
             self._draw_usage_panel(c, x0, x1, content_top, ui)
             return
-        rows = self.visible_rows()
-        if not rows:
-            return
-        pools = self._pools()
-        pad = 16
-        title_x = x0 + pad
-        pct_right = x1 - pad
-        title_font, pct_font = self._ui_fonts()
-        max_title = max((title_font.measure(pools[key]["title"]) for key in rows), default=0)
-        max_pct = max((pct_font.measure(format_pool_pct(pools[key])) for key in rows), default=0)
-        max_pct = max(max_pct, pct_font.measure("100%  100%"))
-        period_x = title_x + max_title + 12
-        pct_left = pct_right - max_pct
-        for i, key in enumerate(rows):
-            top = content_top + i * ui["row_h"]
-            hot = self._hover in (key, "both")
-            fill = ui["label_hot"] if hot else ui["label"]
-            pool = pools[key]
-            c.create_text(
-                title_x,
-                top + 14,
-                text=pool["title"],
-                fill=fill,
-                font=ui["font_title"] if hot else ui["font"],
-                anchor="w",
-            )
-            tag = str(pool.get("tag") or "")
-            if tag and period_x + title_font.measure(tag) <= pct_left - 8:
-                c.create_text(
-                    period_x,
-                    top + 14,
-                    text=tag,
-                    fill=ui.get("muted") or ui["label"],
-                    font=ui["font"],
-                    anchor="w",
-                )
-            c.create_text(
-                pct_right,
-                top + 14,
-                text=format_pool_pct(pool),
-                fill=ui["pct"] if not hot else ui["label_hot"],
-                font=ui["font_title"],
-                anchor="e",
-            )
-            if pool.get("show_bar", True):
-                self._bar(
-                    title_x,
-                    top + 24,
-                    (x1 - x0) - pad * 2,
-                    12,
-                    pool["remaining"],
-                    layers=pool.get("layers"),
-                )
+        self._panel_hits.extend(quota_panel.draw(
+            c, self._usage_theme(ui), (x0, x1, content_top), self.visible_rows(), self._pools(),
+            row_height=ui["row_h"], hover=self._hover, focus=self._panel_focus, meter=self._bar,
+        ))
 
     def _draw_bow(self, x: float, y: float) -> None:
         paint_bubble_decoration(self.canvas, x, y, style(), "bow")
@@ -4910,7 +4806,7 @@ class UsagePet:
         return lines or [text]
 
     def _reset_lines(self) -> list[str]:
-        hover = self._hover
+        hover = self._keyboard_tip or self._hover
         english = getattr(self, "language", "zh-CN") == "en"
         if hover == "tab:quota":
             return ["Quota panel", "View remaining AI tool allowances"] if english else ["额度板块", "查看 AI 工具剩余额度"]
@@ -4974,6 +4870,10 @@ class UsagePet:
             return
         c = self.canvas
         mx, my = self._mouse
+        if self._keyboard_tip:
+            hit = next((box for key, *box in self._panel_hits if key == self._keyboard_tip), None)
+            if hit:
+                mx, my = hit[2], hit[1]
         ui = style()
         pad_x, pad_y = 10, 8
         width = max(160, min(240, self._win_w - 16))
@@ -5001,37 +4901,8 @@ class UsagePet:
             ty = my - height - 8
         tx = max(6, min(tx, self._win_w - width - 6))
         ty = max(6, min(ty, self._win_h - height - 6))
-        rounded = style().get("tip_style") != "square"
-        if rounded:
-            canvas_round_rect(
-                c, tx, ty, tx + width, ty + height, 12,
-                fill=ui["tip_fill"], outline=ui["tip_outline"], width=2,
-            )
-        else:
-            c.create_rectangle(
-                tx,
-                ty,
-                tx + width,
-                ty + height,
-                fill=ui["tip_fill"],
-                outline=ui["tip_outline"],
-                width=1,
-            )
-        y = ty + pad_y + 2
-        for item in chunks:
-            if item is None:
-                y += 6
-                continue
-            piece, title = item
-            c.create_text(
-                tx + pad_x,
-                y,
-                text=piece,
-                fill=ui["tip_title"] if title else ui["tip_text"],
-                font=ui["font_title"] if title else ui["font"],
-                anchor="nw",
-            )
-            y += line_h
+        ui_kit.tooltip(c, self._usage_theme(ui), (tx, ty, width, height), chunks, (font_n, font_b), line_h,
+                       rounded=ui.get("tip_style") != "square", round_rect=canvas_round_rect)
 
     def _draw_spinner(self, cx: float, cy: float, radius: float = 6, color: str | None = None) -> None:
         if color is None:
