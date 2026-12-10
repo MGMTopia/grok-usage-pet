@@ -43,10 +43,10 @@ def tabs(canvas, skin, x0, x1, top, labels, active, hover, pressed, focus):
     return hits
 
 
-def big_number(canvas, skin, x, right, y, caption, value, comparison):
+def big_number(canvas, skin, x, right, y, caption, value, comparison, *, tone="text_strong"):
     colors = skin.colors
     canvas.create_text(x, y, anchor="nw", text=caption, font=skin.font("small"), fill=colors["text_muted"])
-    canvas.create_text(x, y + SPACE[3], anchor="nw", text=value, font=skin.font("number"), fill=colors["text_strong"])
+    canvas.create_text(x, y + SPACE[3], anchor="nw", text=value, font=skin.font("number"), fill=colors[tone])
     canvas.create_text(right, y + SPACE[3], anchor="ne", text=comparison, font=skin.font("body"), fill=colors["text"])
 
 
@@ -64,7 +64,7 @@ def sparkline(canvas, skin, x, right, y, height, values, hover):
         yield key, start, y, end, y + height
 
 
-def report_button(canvas, skin, box, label, hover, pressed, focus, *, disabled):
+def panel_button(canvas, skin, box, label, hover, pressed, focus, *, disabled=False):
     _control(canvas, skin, box, label, hovered=hover, pressed=pressed, focus=focus, disabled=disabled)
 
 

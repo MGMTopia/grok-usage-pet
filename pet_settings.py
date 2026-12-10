@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from localization import normalize_language
+from usage_budget import normalize_budget
 
 SETTINGS_SCHEMA = 3
 SESSION_LAYOUT_KEYS = ("pinned", "expanded")
@@ -80,6 +81,9 @@ def normalize_usage_settings(raw: object) -> dict:
               "hide_projects": settings.get("hide_projects") is True}
     if type(settings.get("enabled")) is bool:
         result["enabled"] = settings["enabled"]
+    budget = normalize_budget(settings.get("budget"))
+    if budget:
+        result["budget"] = budget
     return result
 
 

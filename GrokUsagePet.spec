@@ -10,7 +10,7 @@ a = Analysis(
         'fetch_usage', 'watch_apps', 'app_version', 'usage_model', 'snapshot_store',
         'cursor_hooks', 'skin_catalog', 'pet_view_model', 'pet_settings', 'info_modules',
         'quota_module', 'clock_module', 'app_update', 'localization', 'PIL._tkinter_finder',
-        'token_ledger', 'usage_stats', 'usage_report', 'ui_tokens', 'ui_kit',
+        'token_ledger', 'usage_stats', 'usage_report', 'usage_csv', 'usage_budget', 'ui_tokens', 'ui_kit',
     ],
     hookspath=[],
     hooksconfig={},

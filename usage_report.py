@@ -14,6 +14,7 @@ from localization import normalize_language, tr
 from snapshot_store import write_text_atomic
 from token_ledger import UsageRow
 from ui_tokens import Theme, css_variables
+from usage_csv import project_labels, report_csv
 
 _STYLE = """
 * { box-sizing: border-box }
@@ -29,8 +30,9 @@ h2 { color: var(--text-strong); font-size: 1.125rem }
 p, small { color: var(--text-muted) }
 fieldset { border: 0; padding: 0; display: flex; gap: var(--space-4); flex-wrap: wrap; margin: 0 0 var(--space-4) }
 label { display: inline-flex; gap: 6px; align-items: center; min-height: 24px }
-select { font: inherit; background: var(--surface-inner); border: 1px solid var(--outline);
+select, button { font: inherit; background: var(--surface-inner); border: 1px solid var(--outline);
   color: var(--text-inner); border-radius: 8px; padding: 4px 8px }
+button { cursor: pointer }
 input { accent-color: var(--accent-inner) }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
 .totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(12em, 1fr)); gap: var(--space-3); white-space: nowrap }
@@ -194,9 +196,26 @@ function drawHeatmap(days, rows) {
     });
   });
 }
-function render() {
+function selectedStart() {
   const selected = byId("range").value;
-  const start = selected === "all" ? data.earliest || data.today : dateFromToday(Number(selected) - 1);
+  return selected === "all" ? data.earliest || data.today : dateFromToday(Number(selected) - 1);
+}
+function downloadCSV() {
+  const start = selectedStart();
+  const column = byId("hide").checked ? 2 : 1;
+  const chunks = data.csv.blocks.filter(row => row[0] >= start && row[0] <= data.today)
+    .map(row => row[column]);
+  const url = URL.createObjectURL(new Blob(["\uFEFF", data.csv.header, ...chunks], {type: "text/csv;charset=utf-8"}));
+  const link = make("a");
+  link.href = url;
+  link.download = "token-usage-" + data.today + ".csv";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function render() {
+  const start = selectedStart();
   const rows = data.rows.filter(row => row[0] >= start && row[0] <= data.today);
   const models = new Map(), sources = new Map(), projects = new Map();
   for (const row of rows) {
@@ -221,6 +240,7 @@ for (const span of [1, 7, 30]) {
   byId("cache-" + span).textContent = number.format(rows.reduce((total, row) => total + row[7], 0));
 }
 for (const id of ["range", "by-source", "show-cache", "hide"]) byId(id).addEventListener("change", render);
+byId("export-csv").addEventListener("click", downloadCSV);
 render();
 """
 
@@ -229,7 +249,7 @@ def report_data(rows: tuple[UsageRow, ...], day_start: int, hide_projects: bool,
                 *, now: datetime | None = None, zone: tzinfo | None = None) -> dict:
     now = (now or datetime.now(UTC)).astimezone(zone)
     today = (now - timedelta(hours=day_start)).date().isoformat()
-    projects = sorted({row.project for row in rows if row.project}, key=lambda value: (value.casefold(), value))
+    projects = project_labels(rows)
     ids = {name: i for i, name in enumerate(projects, 1)}
     buckets = defaultdict(lambda: [0, 0, 0, 0])
     for row in rows:
@@ -276,6 +296,7 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
         "claude_code": "Claude Code", "codex": "Codex",
         "unknown": label("unknown", "未知"), "project": label("project", "项目"), "empty": label("empty", "所选范围暂无数据"),
     }
+    data["csv"] = report_csv(rows, project_labels(rows), day_start, hide_projects, data["labels"]["project"])
     data_json = json.dumps(data, ensure_ascii=True, separators=(",", ":")).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     script_hash = base64.b64encode(hashlib.sha256(_SCRIPT.encode()).digest()).decode()
     summary = "".join(
@@ -319,6 +340,7 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 <label><input id="by-source" type="checkbox">{esc("by_source", "按工具分色")}</label>
 <label><input id="show-cache" type="checkbox">{esc("show_cache", "显示缓存读取（右轴）")}</label>
 <label><input id="hide" type="checkbox"{hidden}>{esc("hide", "隐藏项目名")}</label>
+<button type="button" id="export-csv">{esc("export_csv", "导出 CSV")}</button>
 </fieldset>
 <div class="plot"><svg id="trend" viewBox="0 0 680 199" role="img" aria-label="{esc("trend", "每日趋势")}"></svg></div>
 <div class="legend" id="legend"></div></section>

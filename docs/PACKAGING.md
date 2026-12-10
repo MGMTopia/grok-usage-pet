@@ -35,7 +35,7 @@ GrokUsagePet-v<version>-Windows-x64.zip
 GrokUsagePet-v<version>-Windows-x64.zip.sha256
 ```
 
-Keep credentials, quota snapshots, token ledgers, offline usage reports, state
+Keep credentials, quota snapshots, token ledgers, offline usage reports, CSV exports, state
 files, logs, and populated data directories out of release artifacts. The CI release workflow is the preferred
 source of public binaries. It builds with read-only repository permissions,
 attests the ZIP with GitHub's Sigstore-backed provenance service, creates a

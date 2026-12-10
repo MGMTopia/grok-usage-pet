@@ -16,7 +16,7 @@ Hover over **CRT Crab** to see how much of your five-hour and weekly subscriptio
 
 ## Install
 
-1. Get **`GrokUsagePet-v0.4.0-Windows-x64.zip`** from the [latest release](https://github.com/MGMTopia/grok-usage-pet/releases/latest). Windows 10/11 x64 can run the portable build without Python.
+1. Download the Windows ZIP from the [latest release](https://github.com/MGMTopia/grok-usage-pet/releases/latest). The v0.4.1 package is **`GrokUsagePet-v0.4.1-Windows-x64.zip`**. Windows 10/11 x64 can run the portable build without Python.
 2. Extract the **entire folder**, including `_internal`, and open `GrokUsagePet.exe`.
 3. Sign in locally to the tool you use. Use `codex login` with your ChatGPT account, or enter `/login` in Claude Code with your Claude subscription. Right-click the crab and choose **Refresh** after signing in.
 
@@ -24,7 +24,7 @@ AI Quota Pet uses your existing local sign-in to query the provider. It does not
 
 ## Local token usage
 
-Choose **Usage** to see today's tokens, cache reads and the seven-day trend from local Claude Code and Codex CLI logs. **Open report** shows daily trends and breakdowns by tool, model, project and hour. **Settings → Token usage** controls collection, the start of day, project names and clearing saved data. [Local token usage privacy](SECURITY.md#local-token-usage)
+Choose **Usage** to see today's tokens, cache reads and the seven-day trend from local Claude Code and Codex CLI logs. Export a date range to CSV from the report or from **Settings → Token usage**. In the same settings section, set a daily budget to receive reminders at 80% and 100%. The usage panel can mute reminders until the next day boundary. [Local token usage privacy](SECURITY.md#local-token-usage)
 
 ## Supported plans
 
