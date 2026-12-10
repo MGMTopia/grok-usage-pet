@@ -3426,10 +3426,11 @@ class UsagePet:
         ranges = [(value, _t(f"report.{key}", caption)) for value, key, caption in
                   (("7", "week", "近 7 天"), ("30", "month", "近 30 天"),
                    ("90", "quarter", "近 90 天"), ("all", "all", "全部"))]
-        themed_dropdown(export_row, export_range.get(), ranges, export_range.set).pack(side="left", fill="x", expand=True)
+        self._themed_dialog_button(export_row, _t("usage.clear", "清除用量数据"),
+                                   self._confirm_clear_usage, danger=True).pack(side="right", padx=(8, 0))
         self._themed_dialog_button(export_row, _t("usage.csv_export", "导出 CSV…"),
                                    lambda: self._export_usage_csv(export_range.get())).pack(side="right", padx=(8, 0))
-        add_action(card(), _t("usage.clear", "清除用量数据"), self._confirm_clear_usage, danger=True)
+        themed_dropdown(export_row, export_range.get(), ranges, export_range.set).pack(side="left", fill="x", expand=True)
 
         heading("startup")
         inner = card()
