@@ -19,7 +19,7 @@ from usage_stats import summarize
 
 class UsagePricingTests(unittest.TestCase):
     def setUp(self):
-        self.now = datetime(2026, 12, 11, 12, tzinfo=UTC)
+        self.now = datetime(2020, 1, 2, 12, tzinfo=UTC)
         minute = int(self.now.timestamp() // 60)
         self.priced = UsageRow(minute, "claude_code", "claude-sonnet-4-5-20250929",
                                "private", 1_000_000, 1_000_000, 1_000_000, 1_000_000, 500_000, 1)
