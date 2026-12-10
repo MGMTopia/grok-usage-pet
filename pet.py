@@ -35,6 +35,7 @@ import app_update
 import info_modules
 import quota_panel
 import clock_module
+import clock_panel
 import ui_kit
 import ui_tokens
 import usage_budget
@@ -2593,35 +2594,8 @@ class UsagePet:
         if press is not None:
             dx = event.x_root - press[0]
             dy = event.y_root - press[1]
-            if dx * dx + dy * dy <= 36:
-                if str(hit or "").startswith("tab:"):
-                    self._set_info_panel(hit.split(":")[1])
-                    return
-                if hit == "usage:report":
-                    self._open_usage_report()
-                    return
-                if hit == "usage:budget_mute":
-                    self._toggle_usage_budget_mute()
-                    return
-                if hit == "tmr_toggle":
-                    self._toggle_timer()
-                    return
-                if hit == "tmr_reset":
-                    self._reset_timer()
-                    return
-                if hit == "tmr_mode_stopwatch":
-                    self._set_timer_mode("stopwatch")
-                    return
-                if hit == "tmr_mode_countdown":
-                    self._set_timer_mode("countdown")
-                    return
-                if str(hit or "").startswith("tmr_preset_"):
-                    try:
-                        minutes = int(str(hit).split("_")[-1])
-                    except ValueError:
-                        minutes = 5
-                    self._set_countdown_minutes(minutes)
-                    return
+            if dx * dx + dy * dy <= 36 and self._run_panel_action(hit):
+                return
         self._apply_layout()
         self.persist()
 
@@ -4227,7 +4201,7 @@ class UsagePet:
     def _panel_key_enabled(self, key):
         if key is None:
             return False
-        return key.startswith("tab:") or key in USAGE_ACTIONS or key in BUBBLE_ROWS
+        return key.startswith(("tab:", "tmr_")) or key in USAGE_ACTIONS or key in BUBBLE_ROWS
 
     def _close_panel_tip(self, _event=None):
         self._keyboard_tip = None
@@ -4250,21 +4224,37 @@ class UsagePet:
             self.draw()
         return "break"
 
+    def _run_panel_action(self, key) -> bool:
+        if not key or not self.bars_visible():
+            return False
+        if key.startswith("tab:"):
+            self._set_info_panel(key.split(":", 1)[1])
+            return True
+        panel = self.active_panel()
+        if panel == "usage" and key in USAGE_ACTIONS:
+            (self._open_usage_report if key == "usage:report" else self._toggle_usage_budget_mute)()
+            return True
+        if panel != "clock" or not key.startswith("tmr_"):
+            return False
+        if key == "tmr_toggle":
+            self._toggle_timer()
+        elif key == "tmr_reset":
+            self._reset_timer()
+        elif key.startswith("tmr_mode_"):
+            self._set_timer_mode(key.removeprefix("tmr_mode_"))
+        elif key.startswith("tmr_preset_"):
+            self._set_countdown_minutes(int(key.removeprefix("tmr_preset_")))
+        else:
+            return False
+        return True
+
     def _panel_activate_key(self, _event):
-        key = getattr(self, "_panel_focus", None)
-        if self.bars_visible() and key and key.startswith("tab:"):
-            self._keyboard_tip = None
-            self._set_info_panel(key.split(":")[1])
+        key = self._panel_focus
+        if self._run_panel_action(key):
             return "break"
         if self.bars_visible() and self.active_panel() == "quota" and key in self.visible_rows():
             self._keyboard_tip = None if self._keyboard_tip == key else key
             self.draw()
-            return "break"
-        if self.bars_visible() and self.active_panel() == "usage" and key == "usage:report":
-            self._open_usage_report()
-            return "break"
-        if self.bars_visible() and self.active_panel() == "usage" and key == "usage:budget_mute":
-            self._toggle_usage_budget_mute()
             return "break"
         return None
 
@@ -4414,192 +4404,6 @@ class UsagePet:
         self._panel_hits.extend(ui_kit.tabs(c, self._usage_theme(ui), x0, x1, y0, visible, self.active_panel(),
                                             self._hover, getattr(self, "_press_hit", None), self._panel_focus))
         return y0 + clock_module.PANEL_TAB_H
-
-    def _alarm_hand(self, c, cx: float, cy: float, length: float, angle: float, color: str, width: float) -> None:
-        rad = math.radians(float(angle) - 90.0)
-        c.create_line(
-            cx, cy,
-            cx + length * math.cos(rad),
-            cy + length * math.sin(rad),
-            fill=color, width=width, capstyle=tk.ROUND,
-        )
-
-    def _draw_alarm_clock(self, c, cx: float, cy: float, radius: float, ui: dict, view: dict) -> None:
-        tick = getattr(self, "_tick", 0)
-        shake = math.sin(tick / 1.6) * 6.0 if view.get("timer_ringing") else 0.0
-        cx += shake
-        style_key = ui.get("decoration") or "none"
-        accent = ui["accent"]
-        outline = ui["bubble_outline"]
-        face = ui.get("inner") or ui["bubble_fill"]
-        pct = ui["pct"]
-        low = ui.get("bar_low") or accent
-        if view.get("timer_ringing"):
-            accent = low
-        hour_deg = float(view.get("hour_deg") or 0)
-        minute_deg = float(view.get("minute_deg") or 0)
-        second_deg = float(view.get("second_deg") or 0)
-        if style_key == "circuit":
-            c.create_oval(cx - radius - 3, cy - radius - 3, cx + radius + 3, cy + radius + 3, outline=outline, width=2)
-            c.create_oval(cx - radius, cy - radius, cx + radius, cy + radius, fill=face, outline=accent, width=2)
-            for deg in range(0, 360, 30):
-                rad = math.radians(deg - 90)
-                inner = radius - 4 if deg % 90 else radius - 7
-                c.create_line(
-                    cx + inner * math.cos(rad), cy + inner * math.sin(rad),
-                    cx + (radius - 1) * math.cos(rad), cy + (radius - 1) * math.sin(rad),
-                    fill=accent, width=2 if deg % 90 == 0 else 1,
-                )
-            fin = radius * 0.42
-            for sign in (-1, 1):
-                c.create_polygon(
-                    cx + sign * 8, cy - radius - 2,
-                    cx + sign * (8 + fin), cy - radius - 10,
-                    cx + sign * (4 + fin), cy - radius - 16,
-                    cx + sign * 4, cy - radius - 6,
-                    fill=outline, outline=accent,
-                )
-            c.create_rectangle(cx - 3, cy - radius - 8, cx + 3, cy - radius - 2, fill=accent, outline="")
-            if view.get("timer_mode") == "countdown":
-                extent = max(8.0, min(359.0, 360.0 * float(view.get("progress") or 0)))
-                c.create_arc(
-                    cx - radius + 5, cy - radius + 5, cx + radius - 5, cy + radius - 5,
-                    start=90, extent=-extent, style=tk.ARC, outline=accent, width=3,
-                )
-            self._alarm_hand(c, cx, cy, radius * 0.45, hour_deg, pct, 3)
-            self._alarm_hand(c, cx, cy, radius * 0.68, minute_deg, accent, 2)
-            self._alarm_hand(c, cx, cy, radius * 0.78, second_deg, low, 1)
-            c.create_oval(cx - 3, cy - 3, cx + 3, cy + 3, fill=accent, outline="")
-            return
-        if style_key == "bow":
-            bell_y = cy - radius - 4
-            for sign in (-1, 1):
-                c.create_oval(
-                    cx + sign * 12 - 11, bell_y - 11,
-                    cx + sign * 12 + 11, bell_y + 9,
-                    fill=accent, outline=outline, width=1,
-                )
-                c.create_oval(
-                    cx + sign * 12 - 6, bell_y - 8,
-                    cx + sign * 12 + 2, bell_y - 1,
-                    fill="#fff7f2", outline="",
-                )
-            c.create_oval(cx - 4, bell_y - 6, cx + 4, bell_y + 6, fill=ui.get("label_hot") or accent, outline=outline)
-            c.create_oval(cx - radius, cy - radius, cx + radius, cy + radius, fill="#fffaf6", outline=outline, width=2)
-            c.create_oval(cx - radius + 4, cy - radius + 4, cx + radius - 4, cy + radius - 4, fill="#fff7f2", outline="")
-            c.create_oval(cx - 16, cy + 4, cx - 6, cy + 12, fill="#f4c4bc", outline="")
-            c.create_oval(cx + 6, cy + 4, cx + 16, cy + 12, fill="#f4c4bc", outline="")
-            for deg in (0, 90, 180, 270):
-                rad = math.radians(deg - 90)
-                c.create_oval(
-                    cx + (radius - 8) * math.cos(rad) - 2,
-                    cy + (radius - 8) * math.sin(rad) - 2,
-                    cx + (radius - 8) * math.cos(rad) + 2,
-                    cy + (radius - 8) * math.sin(rad) + 2,
-                    fill=accent, outline="",
-                )
-            c.create_line(cx - 7, cy + radius + 2, cx - 11, cy + radius + 10, fill=outline, width=2)
-            c.create_line(cx + 7, cy + radius + 2, cx + 11, cy + radius + 10, fill=outline, width=2)
-            if view.get("timer_mode") == "countdown":
-                extent = max(8.0, min(359.0, 360.0 * float(view.get("progress") or 0)))
-                c.create_arc(
-                    cx - radius + 6, cy - radius + 6, cx + radius - 6, cy + radius - 6,
-                    start=90, extent=-extent, style=tk.ARC, outline=accent, width=3,
-                )
-            self._alarm_hand(c, cx, cy, radius * 0.42, hour_deg, ui["label"], 3)
-            self._alarm_hand(c, cx, cy, radius * 0.62, minute_deg, accent, 2)
-            self._alarm_hand(c, cx, cy, radius * 0.72, second_deg, ui.get("label_hot") or accent, 1)
-            c.create_oval(cx - 3.5, cy - 3.5, cx + 3.5, cy + 3.5, fill=accent, outline="")
-            return
-        c.create_oval(cx - radius, cy - radius, cx + radius, cy + radius, fill=face, outline=outline, width=2)
-        c.create_rectangle(cx - 14, cy - radius - 8, cx - 4, cy - radius + 2, fill=outline, outline="")
-        c.create_rectangle(cx + 4, cy - radius - 8, cx + 14, cy - radius + 2, fill=outline, outline="")
-        self._alarm_hand(c, cx, cy, radius * 0.5, minute_deg, accent, 2)
-        self._alarm_hand(c, cx, cy, radius * 0.7, second_deg, pct, 1)
-        c.create_oval(cx - 2, cy - 2, cx + 2, cy + 2, fill=accent, outline="")
-
-    def _draw_clock_button(self, c, x0: int, y0: int, x1: int, y1: int, text: str, key: str, ui: dict, *, primary: bool) -> None:
-        rounded = ui.get("bar_style") != "square"
-        fill = ui["accent"] if primary else ui["bar_track"]
-        if rounded:
-            canvas_round_rect(c, x0, y0, x1, y1, (y1 - y0) / 2, fill=fill, outline="")
-        else:
-            c.create_rectangle(x0, y0, x1, y1, fill=fill, outline=ui["bubble_outline"])
-        if primary:
-            text_fill = "#10243A" if ui.get("decoration") == "circuit" else "#ffffff"
-        else:
-            text_fill = ui["label"]
-        c.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=text, fill=text_fill, font=ui["font_title"])
-        self._panel_hits.append((key, int(x0), int(y0), int(x1), int(y1)))
-
-    def _draw_clock_panel(self, c, x0: int, x1: int, y: int, ui: dict) -> None:
-        view = clock_module.clock_panel_view(
-            getattr(self, "clock_enabled", {}),
-            getattr(self, "clock_state", {}),
-            now=time.time(),
-            language=self.language,
-        )
-        family = ui["font_title"][0]
-        pad = 16
-        cx = (x0 + x1) / 2
-        rounded = ui.get("bubble_style") != "classic"
-        if view["show_time"]:
-            c.create_text(
-                x0 + pad, y + 12,
-                text=f"{view['weekday']}  {view['date']}",
-                fill=ui["muted"], font=ui["font_title"], anchor="w",
-            )
-            colon = ":" if view["colon_on"] else " "
-            c.create_text(cx - 10, y + 54, text=view["hours"], fill=ui["pct"], font=(family, 24, "bold"), anchor="e")
-            c.create_text(cx, y + 50, text=colon, fill=ui["accent"], font=(family, 22, "bold"))
-            c.create_text(cx + 10, y + 54, text=view["minutes"], fill=ui["pct"], font=(family, 24, "bold"), anchor="w")
-            c.create_text(x1 - pad, y + 54, text=view["seconds"], fill=ui["accent"], font=ui["font_title"], anchor="e")
-            y += clock_module.CLOCK_TIME_H
-        if view["show_timer"]:
-            inner = ui.get("inner") or ui["bar_track"]
-            card_y0 = y
-            card_y1 = y + clock_module.CLOCK_TIMER_H - 8
-            if rounded:
-                canvas_round_rect(c, x0 + pad, card_y0, x1 - pad, card_y1, 16, fill=inner, outline="")
-            else:
-                c.create_rectangle(x0 + pad, card_y0, x1 - pad, card_y1, fill=inner, outline=ui["bubble_outline"])
-            mode_y = card_y0 + 10
-            mode_h = 22
-            mid = (x0 + x1) / 2
-            self._draw_clock_button(
-                c, x0 + pad + 10, mode_y, mid - 4, mode_y + mode_h, tr(self.language, "timer.alarm", "闹钟"), "tmr_mode_countdown", ui,
-                primary=view["timer_mode"] == "countdown",
-            )
-            self._draw_clock_button(
-                c, mid + 4, mode_y, x1 - pad - 10, mode_y + mode_h, tr(self.language, "timer.stopwatch", "秒表"), "tmr_mode_stopwatch", ui,
-                primary=view["timer_mode"] == "stopwatch",
-            )
-            face_cx = x0 + pad + 40
-            face_cy = card_y0 + 72
-            self._draw_alarm_clock(c, face_cx, face_cy, 28, ui, view)
-            text_x = face_cx + 42
-            c.create_text(text_x, card_y0 + 48, text=view["timer_status"], fill=ui["accent"], font=ui["font"], anchor="w")
-            c.create_text(text_x, card_y0 + 74, text=view["timer_text"], fill=ui["pct"], font=(family, 18, "bold"), anchor="w")
-            if view["timer_mode"] == "countdown":
-                chip_y0 = card_y0 + 98
-                chip_y1 = chip_y0 + 20
-                chip_x = text_x
-                for preset in view["presets"]:
-                    right = chip_x + 34
-                    self._draw_clock_button(
-                        c, chip_x, chip_y0, right, chip_y1, preset["label"],
-                        f"tmr_preset_{preset['minutes']}", ui, primary=bool(preset["selected"]),
-                    )
-                    chip_x = right + 6
-            bw, bh = 54, 22
-            by1 = card_y1 - 10
-            by0 = by1 - bh
-            reset_x1 = x1 - pad - 12
-            reset_x0 = reset_x1 - bw
-            tog_x1 = reset_x0 - 8
-            tog_x0 = tog_x1 - bw
-            self._draw_clock_button(c, tog_x0, by0, tog_x1, by1, view["toggle_label"], "tmr_toggle", ui, primary=True)
-            self._draw_clock_button(c, reset_x0, by0, reset_x1, by1, view["reset_label"], "tmr_reset", ui, primary=False)
 
     def _ui_fonts(self):
         ui = style()
@@ -4761,7 +4565,12 @@ class UsagePet:
         tabs = len(self.available_panels()) > 1
         content_top = self._draw_panel_tabs(c, x0, x1, y0, ui) if tabs else y0
         if panel == "clock":
-            self._draw_clock_panel(c, x0, x1, content_top, ui)
+            view = clock_module.clock_panel_view(self.clock_enabled, self.clock_state, now=time.time(), language=self.language)
+            self._panel_hits.extend(clock_panel.draw(
+                c, self._usage_theme(ui), (x0, x1, content_top), ui, view, tick=self._tick, language=self.language,
+                hover=self._hover, pressed=getattr(self, "_press_hit", None), focus=self._panel_focus,
+                round_rect=canvas_round_rect,
+            ))
             return
         if panel == "usage":
             self._draw_usage_panel(c, x0, x1, content_top, ui)

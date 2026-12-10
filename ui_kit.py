@@ -257,8 +257,9 @@ def sparkline(canvas, skin, x, right, y, height, values, hover):
         yield key, start, y, end, y + height
 
 
-def panel_button(canvas, skin, box, label, hover, pressed, focus, *, disabled=False):
-    _control(canvas, skin, box, label, hovered=hover, pressed=pressed, focus=focus, disabled=disabled)
+def panel_button(canvas, skin, box, label, hover, pressed, focus, *, selected=False, disabled=False):
+    _control(canvas, skin, box, label, hovered=hover, pressed=pressed, focus=focus,
+             selected=selected, disabled=disabled)
 
 
 def tooltip(canvas, skin, box, lines, fonts, line_height, *, rounded, round_rect):
