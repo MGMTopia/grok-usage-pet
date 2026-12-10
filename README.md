@@ -1,10 +1,10 @@
 # AI Quota Pet · AI 额度桌宠
 
-**See your Claude Code and Codex subscription quota at a glance on Windows.**
+**See Claude Code and Codex subscription quota and local token usage on your Windows desktop.**
 
 [**Download for Windows**](https://github.com/MGMTopia/grok-usage-pet/releases/latest) · [Supported plans](#supported-plans) · [**简体中文版与中文界面截图**](README.zh-CN.md)
 
-鼠标靠近旧壳寄居蟹，即可在 Windows 桌面查看 Claude Code 和 Codex 的剩余额度及重置时间。
+鼠标靠近旧壳寄居蟹，即可在 Windows 桌面查看 Claude Code 和 Codex 的剩余额度、重置时间和本机 Token 用量。
 
 <p align="center">
   <img src="docs/preview-en.png" width="350" alt="English screenshot of CRT Crab and the Windows usage panel with sample Codex and Claude Code quotas" />
@@ -16,11 +16,15 @@ Hover over **CRT Crab** to see how much of your five-hour and weekly subscriptio
 
 ## Install
 
-1. Get **`GrokUsagePet-v0.3.23-Windows-x64.zip`** from the [latest release](https://github.com/MGMTopia/grok-usage-pet/releases/latest). Windows 10/11 x64 can run the portable build without Python.
+1. Get **`GrokUsagePet-v0.4.0-Windows-x64.zip`** from the [latest release](https://github.com/MGMTopia/grok-usage-pet/releases/latest). Windows 10/11 x64 can run the portable build without Python.
 2. Extract the **entire folder**, including `_internal`, and open `GrokUsagePet.exe`.
 3. Sign in locally to the tool you use. Use `codex login` with your ChatGPT account, or enter `/login` in Claude Code with your Claude subscription. Right-click the crab and choose **Refresh** after signing in.
 
 AI Quota Pet uses your existing local sign-in to query the provider. It does not need a separate account and does not upload your code or prompts. [Data and credentials](SECURITY.md)
+
+## Local token usage
+
+Choose **Usage** to see today's tokens, cache reads and the seven-day trend from local Claude Code and Codex CLI logs. **Open report** shows daily trends and breakdowns by tool, model, project and hour. **Settings → Token usage** controls collection, the start of day, project names and clearing saved data. [Local token usage privacy](SECURITY.md#local-token-usage)
 
 ## Supported plans
 

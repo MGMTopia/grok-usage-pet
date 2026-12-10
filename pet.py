@@ -19,7 +19,7 @@ import time
 import tkinter as tk
 import webbrowser
 from pathlib import Path
-from tkinter import Menu
+from tkinter import Menu, messagebox
 from tkinter import font as tkfont
 
 if getattr(sys, "frozen", False):
@@ -33,6 +33,9 @@ import skin_catalog
 import app_update
 import info_modules
 import clock_module
+import ui_kit
+import ui_tokens
+import usage_stats
 from localization import LANGUAGE_NAMES, SUPPORTED_LANGUAGES, normalize_language, tr
 from app_version import APP_DISPLAY_NAME, APP_VERSION, INSTALL_MARKER_NAME, INSTALL_MARKER_VALUE
 from snapshot_store import write_text_atomic
@@ -45,6 +48,7 @@ from pet_settings import (
     normalize_enabled,
     normalize_info_panel,
     normalize_state,
+    normalize_usage_settings,
 )
 from pet_view_model import (
     GROK_USAGE_URL,
@@ -1902,7 +1906,23 @@ class UsagePet:
         self._panel_hits: list[tuple[str, int, int, int, int]] = []
         self._alarm_dlg: tk.Toplevel | None = None
         self._alarm_pulses = 0
-        self._modules = info_modules.default_host()
+        self._usage = usage_stats.UsageStatsModule(DATA_DIR)
+        self.usage_state = normalize_usage_settings(load_state()["modules"].get("usage"))
+        if self._preview_mode:
+            self.usage_state["enabled"] = False
+        elif "enabled" not in self.usage_state:
+            self.usage_state["enabled"] = self._usage.detected()
+        self._usage_view = None
+        self._usage_error = False
+        self._usage_due = 0.0
+        self._usage_requested_day = self.usage_state["day_start"]
+        self._usage_clearing = False
+        self._usage_report_due = False
+        self._usage_report_options = None
+        self._usage_focus = None
+        self._usage_theme_cache = None
+        self._hover_since = 0.0
+        self._modules = info_modules.default_host(self._usage)
         self.check_updates = bool(load_state().get("check_updates", True))
         self._update_info: app_update.LatestRelease | None = None
         self._update_busy = False
@@ -1967,6 +1987,7 @@ class UsagePet:
             bg=CHROMA,
             highlightthickness=0,
             bd=0,
+            takefocus=True,
         )
         self.canvas.pack(fill="both", expand=True)
 
@@ -1989,6 +2010,10 @@ class UsagePet:
             self.root.bind(seq, fn)
 
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
+        self.canvas.bind("<Tab>", self._usage_tab_key)
+        self.canvas.bind("<Shift-Tab>", lambda event: self._usage_tab_key(event, backwards=True))
+        self.canvas.bind("<Return>", self._usage_activate_key)
+        self.canvas.bind("<space>", self._usage_activate_key)
         self._load_sprites()
         self._play_oneshot("waving")
         self._note_activity()
@@ -2007,6 +2032,7 @@ class UsagePet:
                 self.root.after(max(500, auto_close_ms), self.quit)
         else:
             self.refresh_now()
+            self.root.after(100, self._poll_usage)
         self.root.after(TICK_MS, self.animate)
         self.root.after(400, self.watch_raise)
         self.root.after(200, self._force_front)
@@ -2099,6 +2125,8 @@ class UsagePet:
             panels.append("quota")
         if clock_module.clock_panel_available(getattr(self, "clock_enabled", {})):
             panels.append("clock")
+        if getattr(self, "usage_state", {}).get("enabled"):
+            panels.append("usage")
         return tuple(panels)
 
     def active_panel(self) -> str | None:
@@ -2125,11 +2153,13 @@ class UsagePet:
                 getattr(self, "clock_enabled", {}),
                 tabs=tabs,
             ) + extra
+        elif panel == "usage":
+            bubble_h = ui["bubble_top"] + (clock_module.PANEL_TAB_H if tabs else 0) + 192 + extra
         else:
             rows = self.visible_rows()
             tab_h = clock_module.PANEL_TAB_H if tabs else 0
             bubble_h = ui["bubble_top"] + tab_h + len(rows) * ui["row_h"] + extra
-        win_w = ui["bubble_w"]
+        win_w = max(320, ui["bubble_w"]) if panel == "usage" else ui["bubble_w"]
         return win_w, bubble_h + SPRITE_H, bubble_h
 
     def _clamp_pos(self, x: int, y: int, w: int, h: int) -> tuple[int, int]:
@@ -2216,6 +2246,11 @@ class UsagePet:
             new_y = max(0, min(new_y, max(0, sh - win_h)))
         else:
             new_x, new_y = self._clamp_pos(new_x, new_y, win_w, win_h)
+            if sprite_y and self.active_panel() == "usage":
+                sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+                if 0 <= old_cx < sw and 0 <= old_y + self._sprite_y < sh:
+                    new_x = max(0, min(new_x, max(0, sw - win_w)))
+                    new_y = max(0, min(new_y, max(0, sh - win_h)))
         self._layout_busy = True
         previous_alpha = self._begin_layout_repaint(initial=initial)
         try:
@@ -2380,6 +2415,8 @@ class UsagePet:
                 "clock": clock,
             },
         }
+        if hasattr(self, "usage_state"):
+            payload["modules"]["usage"] = dict(self.usage_state)
         try:
             save_state(payload)
         except tk.TclError:
@@ -2410,6 +2447,8 @@ class UsagePet:
         self._hover_open = True
         if jump and not was:
             self._play_oneshot("jumping")
+        if not was and self.active_panel() == "usage":
+            self._refresh_usage()
         self._apply_layout()
 
     def on_enter(self, event) -> None:
@@ -2440,6 +2479,7 @@ class UsagePet:
         target = self._hit_target(event.x, event.y)
         if target != self._hover:
             self._hover = target
+            self._hover_since = time.monotonic()
             self.draw()
 
     def on_leave(self, event) -> None:
@@ -2512,6 +2552,10 @@ class UsagePet:
         self._note_activity()
         self._press_root = (event.x_root, event.y_root)
         self._press_hit = self._hit_target(event.x, event.y)
+        if "usage" in self.available_panels():
+            self.canvas.focus_set()
+            key = self._press_hit or ""
+            self._usage_focus = key if key.startswith("tab:") or key == "usage:report" else None
         self._drag = (event.x_root, event.y_root, self.root.winfo_x(), self.root.winfo_y())
         self._last_drag_x = event.x_root
         self._drag_dx = 0
@@ -2541,11 +2585,11 @@ class UsagePet:
             dx = event.x_root - press[0]
             dy = event.y_root - press[1]
             if dx * dx + dy * dy <= 36:
-                if hit == "tab:quota":
-                    self._set_info_panel("quota")
+                if str(hit or "").startswith("tab:"):
+                    self._set_info_panel(hit.split(":")[1])
                     return
-                if hit == "tab:clock":
-                    self._set_info_panel("clock")
+                if hit == "usage:report":
+                    self._open_usage_report()
                     return
                 if hit == "tmr_toggle":
                     self._toggle_timer()
@@ -2570,7 +2614,7 @@ class UsagePet:
 
     def on_double(self, event) -> None:
         hit = self._hit_target(event.x, event.y)
-        if hit in {"tmr_toggle", "tmr_reset", "tab:quota", "tab:clock", "tmr_mode_stopwatch", "tmr_mode_countdown"} or str(hit or "").startswith("tmr_preset_"):
+        if hit in {"tmr_toggle", "tmr_reset", "tmr_mode_stopwatch", "tmr_mode_countdown"} or str(hit or "").startswith(("tmr_preset_", "tab:", "usage:")):
             return
         self.toggle_expand()
 
@@ -2578,6 +2622,8 @@ class UsagePet:
         self._note_activity()
         available = self.available_panels()
         self.info_panel = clamp_info_panel(panel, available)
+        if self.info_panel == "usage":
+            self._refresh_usage()
         self.persist()
         self._rebuild_menu()
         self._apply_layout()
@@ -2604,12 +2650,19 @@ class UsagePet:
             add(_t("menu.pin", "固定 / 取消固定面板"), self.toggle_expand)
             add(_t("menu.settings", "设置…"), self.open_settings, "primary")
             available = self.available_panels()
-            if "quota" in available and "clock" in available:
+            if self.active_panel() == "usage":
+                if "clock" in available:
+                    add(_t("menu.to_clock", "切换到时钟"), lambda: self._set_info_panel("clock"))
+                if "quota" in available:
+                    add(_t("menu.to_quota", "切换到额度"), lambda: self._set_info_panel("quota"))
+            elif "quota" in available and "clock" in available:
                 other = "clock" if self.active_panel() == "quota" else "quota"
                 add(
                     _t("menu.to_clock", "切换到时钟") if other == "clock" else _t("menu.to_quota", "切换到额度"),
                     lambda p=other: self._set_info_panel(p),
                 )
+            if "usage" in available and self.active_panel() != "usage":
+                add(_t("menu.to_usage", "切换到用量"), lambda: self._set_info_panel("usage"))
             if getattr(self, "clock_enabled", {}).get("timer") and self.active_panel() == "clock":
                 state = clock_module.normalize_clock_state(getattr(self, "clock_state", {}))
                 running = bool(state.get("timer_running"))
@@ -3115,6 +3168,7 @@ class UsagePet:
             "appearance": _t("section.appearance", "形象"),
             "clock": _t("section.clock", "时钟板块"),
             "quota": _t("section.quota", "额度板块"),
+            "usage": _t("section.usage", "Token 用量"),
             "startup": _t("section.startup", "随软件启动"),
             "update": _t("section.update", "更新"),
             "uninstall": _t("section.uninstall", "卸载"),
@@ -3196,7 +3250,7 @@ class UsagePet:
                 pady=7,
             ).pack(fill="x", pady=4)
 
-        def add_switch(parent: tk.Frame, text: str, var: tk.BooleanVar, command) -> None:
+        def add_switch(parent: tk.Frame, text: str, var: tk.BooleanVar, command, *, keyboard: bool = False) -> None:
             row = tk.Frame(parent, bg=card_bg)
             row.pack(fill="x", pady=5)
             cv = tk.Canvas(row, width=46, height=26, bg=card_bg, highlightthickness=0, bd=0)
@@ -3233,6 +3287,10 @@ class UsagePet:
                 _cmd()
 
             cv.bind("<Button-1>", click)
+            if keyboard:
+                cv.configure(takefocus=True, highlightthickness=2, highlightcolor=accent, highlightbackground=card_bg)
+                cv.bind("<space>", click)
+                cv.bind("<Return>", click)
             row.bind("<Button-1>", click)
             for child in row.winfo_children():
                 if child is not cv:
@@ -3328,6 +3386,24 @@ class UsagePet:
         permission = f" {perm}。" if lang == "zh-CN" and perm else " " + _t("quota.permission", "")
         hint(_t("quota.hint", "可选信息模块。关掉全部来源后不再显示该板块，桌宠仍可单独使用。") + permission)
 
+        heading("usage")
+        inner = card()
+        self._usage_enabled_var = tk.BooleanVar(value=self.usage_state["enabled"])
+        hidden = tk.BooleanVar(value=self.usage_state["hide_projects"])
+        add_switch(inner, _t("usage.enabled", "显示 Token 用量"), self._usage_enabled_var,
+                   lambda: self._set_usage_option("enabled", self._usage_enabled_var.get()), keyboard=True)
+        add_switch(inner, _t("usage.hide_projects", "在报表中隐藏项目名"), hidden,
+                   lambda: self._set_usage_option("hide_projects", hidden.get()), keyboard=True)
+        hint(_t("usage.permission", "读取本地 Claude Code 和 Codex 日志，只在本机保存用量数字、模型名和项目文件夹名。"))
+        inner = card()
+        tk.Label(inner, text=_t("usage.day_start", "一天从几点开始"), bg=card_bg,
+                 fg=ui["settings_text"], font=ui["font_ui"]).pack(anchor="w")
+        choices = [(str(hour), f"{hour}:00") for hour in range(7)]
+        themed_dropdown(inner, str(self.usage_state["day_start"]), choices,
+                        lambda hour: self._set_usage_option("day_start", int(hour))).pack(fill="x", pady=(4, 0))
+        hint(_t("usage.day_start_hint", "这个时间之前的用量算作前一天。"))
+        add_action(card(), _t("usage.clear", "清除用量数据"), self._confirm_clear_usage, danger=True)
+
         heading("startup")
         inner = card()
         self._grok_start_var = tk.BooleanVar(value=grok_autostart_on())
@@ -3362,7 +3438,7 @@ class UsagePet:
         heading("uninstall")
         inner = card()
         add_action(inner, _t("uninstall.action", "清除本机数据并退出"), self._confirm_purge, danger=True)
-        hint(_t("uninstall.hint", "删除自启、桌面快捷方式和额度快照，然后退出。不会退出 Grok / Cursor / Codex / Claude，也不会删除程序文件夹。"))
+        hint(_t("uninstall.hint", "删除自启、桌面快捷方式、额度快照和本地用量数据，然后退出。"))
 
         def show_page(selected: str) -> None:
             self._settings_category = selected
@@ -3778,6 +3854,8 @@ class UsagePet:
 
     def quit(self, *, keep_data: bool = True, mark_dismissed: bool = True) -> None:
         self._closing = True
+        if hasattr(self, "_usage"):
+            self._usage.stop()
         self._dismiss_context_menu()
         self._dismiss_alarm_banner()
         if keep_data and not self._preview_mode:
@@ -3853,7 +3931,7 @@ class UsagePet:
         tk.Label(
             body,
             text=tr(self.language, "purge.body_portable" if remove_program else "purge.body_source", (
-                "将删除自启、桌面快捷方式和额度快照，然后退出宠物。\n"
+                "将删除自启、桌面快捷方式、额度快照和本地用量数据，然后退出宠物。\n"
                 "不会动 Grok / Cursor / Codex / Claude 的登录。\n"
                 + (
                     "退出后会自动删除整个便携程序文件夹。"
@@ -3888,6 +3966,12 @@ class UsagePet:
         self._place_themed_window(dlg, parent)
 
     def _run_purge(self) -> None:
+        if hasattr(self, "_usage"):
+            self._usage_uninstalling = True
+            self._usage.stop()
+            if self._usage.busy:
+                self.root.after(50, self._run_purge)
+                return
         result = purge_local_residue()
         if result["errors"]:
             self._toast(format_purge_report(result, language=self.language))
@@ -3949,6 +4033,135 @@ class UsagePet:
             self._fetch_results.put((None, None))
             return
         self._fetch_results.put((quota.snapshot, quota.error))
+
+    def _set_usage_option(self, key: str, value) -> None:
+        if self._usage_clearing or self.usage_state.get(key) == value:
+            return
+        self.usage_state[key] = value
+        if key == "enabled" and not value:
+            self._usage.stop()
+            self._usage_focus = None
+            self._usage_report_due = False
+            self._usage_report_options = None
+        elif key != "hide_projects":
+            self._refresh_usage()
+        self.persist()
+        self._rebuild_menu()
+        self._apply_layout()
+        self.draw()
+
+    def _confirm_clear_usage(self) -> None:
+        lang = self.language
+        if self._usage_clearing or not messagebox.askyesno(
+            tr(lang, "usage.clear", "清除用量数据"),
+            tr(lang, "usage.clear_confirm", "删除本地用量汇总和报表？统计将暂停，重新开启后可再次读取日志。原始日志和其他设置会保留。"),
+            parent=self._settings or self.root, default=messagebox.NO, icon=messagebox.WARNING,
+        ):
+            return
+        self._set_usage_option("enabled", False)
+        self._usage_enabled_var.set(False)
+        for paint in self._settings_paints:
+            paint()
+        self._usage_clearing = True
+
+    def _refresh_usage(self) -> None:
+        if getattr(self, "_preview_mode", False) or getattr(self, "_usage_uninstalling", False):
+            return
+        if self.usage_state["enabled"] and not self._usage_clearing:
+            self._usage_due = 0
+
+    def _open_usage_report(self) -> None:
+        if self._preview_mode or self._usage_clearing or not self.usage_state["enabled"]:
+            return
+        if not self._usage_report_options:
+            self._usage_report_due = True
+
+    def _report_options(self):
+        return self.usage_state["day_start"], self.usage_state["hide_projects"], self.skin_id, self.language
+
+    def _show_usage_report(self, path: Path) -> None:
+        try:
+            if os.name == "nt":
+                os.startfile(path)
+            else:
+                command = "open" if sys.platform == "darwin" else "xdg-open"
+                subprocess.Popen([command, str(path)], start_new_session=True)
+        except OSError:
+            self._toast(tr(self.language, "usage.report_error", "无法打开用量报表，请重试。"))
+
+    def _poll_usage(self) -> None:
+        if self._closing or getattr(self, "_usage_uninstalling", False):
+            return
+        while True:
+            try:
+                job, result = self._usage.results.get_nowait()
+            except queue.Empty:
+                break
+            if job == "report":
+                options, self._usage_report_options = self._usage_report_options, None
+                if self.usage_state["enabled"] and options == self._report_options():
+                    if result.ok and result.snapshot and "report" in result.snapshot:
+                        self._show_usage_report(result.snapshot["report"])
+                    else:
+                        self._toast(tr(self.language, "usage.report_error", "无法打开用量报表，请重试。"))
+                elif self.usage_state["enabled"] and options is not None:
+                    self._usage_report_due = True
+            if not self.usage_state["enabled"] or self._usage_requested_day != self.usage_state["day_start"]:
+                continue
+            self._usage_error = not result.ok
+            if result.snapshot:
+                self._usage_view = result.snapshot["view"]
+                if self._usage_view.scan.pending:
+                    self._usage_due = time.monotonic() + 0.1
+        if self._usage_clearing and not self._usage.busy:
+            try:
+                self._usage.clear()
+            except OSError:
+                self._toast(tr(self.language, "usage.clear_failed", "部分用量数据未能删除。关闭报表后可重试。"))
+            else:
+                self._usage_view = None
+                self._usage_error = False
+                self._toast(tr(self.language, "usage.cleared", "用量数据已清除。"))
+            self._usage_clearing = False
+        if self.usage_state["enabled"] and not self._usage.busy:
+            if self._usage_report_due:
+                options = self._report_options()
+                day_start, hide_projects, skin, lang = options
+                self._usage_requested_day = day_start
+                if self._usage.request_report(day_start, hide_projects, self._usage_theme(style()), lang, app_icon_paths(skin)[1]):
+                    self._usage_report_due = False
+                    self._usage_report_options = options
+                    self._usage_due = time.monotonic() + usage_stats.REFRESH_MS / 1000
+            elif time.monotonic() >= self._usage_due:
+                self._usage_requested_day = self.usage_state["day_start"]
+                if self._usage.request(self._usage_requested_day):
+                    self._usage_due = time.monotonic() + usage_stats.REFRESH_MS / 1000
+        self.root.after(150, self._poll_usage)
+
+    def _usage_tab_key(self, _event, *, backwards: bool = False):
+        if "usage" not in self.available_panels():
+            return None
+        if not self.bars_visible():
+            self._reveal_bars(jump=False)
+            self.draw()
+        self._cancel_collapse()
+        keys = [key for key, *_box in self._panel_hits if key.startswith("tab:") or key == "usage:report"]
+        if keys:
+            step = -1 if backwards else 1
+            index = keys.index(self._usage_focus) + step if self._usage_focus in keys else (len(keys) - 1 if backwards else 0)
+            self._usage_focus = keys[index % len(keys)]
+            self.draw()
+        return "break"
+
+    def _usage_activate_key(self, _event):
+        key = getattr(self, "_usage_focus", None)
+        if self.bars_visible() and key and key.startswith("tab:"):
+            self._set_info_panel(key.split(":")[1])
+            return "break"
+        if self.bars_visible() and self.active_panel() == "usage" and key == "usage:report":
+            self._open_usage_report()
+            return "break"
+        return None
 
     def _poll_fetch_results(self) -> None:
         if self._closing:
@@ -4077,13 +4290,21 @@ class UsagePet:
 
         if self.bars_visible():
             self._draw_bubble()
-        if self._hover in BUBBLE_ROWS or str(self._hover or "").startswith(("tmr_", "tab:")):
+        if self._hover in BUBBLE_ROWS or str(self._hover or "").startswith(("tmr_", "tab:", "usage:")):
             self._draw_reset_tip()
 
     def _pools(self) -> dict:
         return build_pools(self.snap, language=self.language, cached=getattr(self, "_quota_cached", False))
 
     def _draw_panel_tabs(self, c, x0: int, x1: int, y0: int, ui: dict) -> int:
+        if "usage" in self.available_panels():
+            labels = (("clock", tr(self.language, "tab.clock", "时钟")),
+                      ("quota", tr(self.language, "tab.quota", "额度")),
+                      ("usage", tr(self.language, "tab.usage", "用量")))
+            visible = tuple((key, label) for key, label in labels if key in self.available_panels())
+            self._panel_hits.extend(ui_kit.tabs(c, self._usage_theme(ui), x0, x1, y0, visible, self.active_panel(),
+                                                self._hover, getattr(self, "_press_hit", None), self._usage_focus))
+            return y0 + clock_module.PANEL_TAB_H
         pad = 14
         track_y = y0 + 2
         track_h = clock_module.PANEL_TAB_H - 6
@@ -4320,6 +4541,68 @@ class UsagePet:
         self._tk_font_cache = (key, body, title)
         return body, title
 
+    def _usage_theme(self, ui):
+        cache = self._usage_theme_cache
+        if cache is None or cache[0] != self.skin_id:
+            cache = self._usage_theme_cache = self.skin_id, ui_tokens.theme(ui)
+        return cache[1]
+
+    def _usage_notice(self, view):
+        lang = self.language
+        if self._usage_error:
+            return tr(lang, "usage.unavailable", "暂时无法读取用量。重新打开板块可重试。")
+        if view is None or view.scan.pending:
+            return tr(lang, "usage.first_scan", "正在统计历史用量…")
+        if view.scan.paused:
+            names = " / ".join(ui_tokens.SOURCE_NAMES[source] for source in view.scan.paused)
+            return tr(lang, "usage.paused", "日志格式已变化 · {source} 已暂停", source=names)
+        if view.scan.errors:
+            names = " / ".join(ui_tokens.SOURCE_NAMES[source] for source in view.scan.errors)
+            return tr(lang, "usage.source_error", "无法读取日志 · {source}", source=names)
+        if not view.has_data:
+            return tr(lang, "usage.empty", "暂无用量。运行一次 Claude Code 或 Codex 请求后即可开始统计。")
+        return ""
+
+    def _draw_usage_panel(self, c, x0, x1, y, ui) -> None:
+        skin = self._usage_theme(ui)
+        colors = skin.colors
+        left, right = x0 + 12, x1 - 12
+        lang = self.language
+        view = self._usage_view
+        notice = self._usage_notice(view)
+        busy = self._usage_report_due or self._usage_report_options is not None
+        button = (right - 116, y + 155, right, y + 179)
+        label = tr(lang, "usage.report_preparing", "正在生成报表…") if busy else tr(lang, "usage.report", "打开报表 ›")
+        ui_kit.report_button(c, skin, button, label, self._hover == "usage:report",
+                             getattr(self, "_press_hit", None) == "usage:report", self._usage_focus == "usage:report",
+                             disabled=busy or self._preview_mode)
+        self._panel_hits.append(("usage:report", *button))
+        if view is None or not view.has_data:
+            ui_kit.empty_state(c, skin, left, y + 16, right - left, notice)
+            return
+        fmt = usage_stats.format_tokens
+        if view.yesterday_so_far:
+            delta = round(100 * (view.today - view.yesterday_so_far) / view.yesterday_so_far)
+            mark = f"↑ {delta}%" if delta > 0 else f"↓ {-delta}%" if delta < 0 else "0%"
+            comparison = tr(lang, "usage.comparison", "较昨日 {value}", value=mark)
+        else:
+            comparison = ""
+        ui_kit.big_number(c, skin, left, right, y + 8,
+                          tr(lang, "usage.today", "今日 token · 不含缓存读取"), fmt(view.today), comparison)
+        self._panel_hits.append(("usage:comparison", right - 112, y + 24, right, y + 48))
+        cache = tr(lang, "usage.cache", "缓存读取 {count}", count=fmt(view.cache_read))
+        c.create_text(left, y + 55, anchor="nw", text=cache, fill=colors["text_muted"], font=skin.font("body"))
+        values = tuple(total for _day, total in view.days)
+        self._panel_hits.extend(ui_kit.sparkline(c, skin, left, right, y + 76, 28, values, self._hover))
+        for index, (source, (input_count, write, _read, output)) in enumerate(view.sources):
+            start = left + index * (right - left) // 2
+            c.create_text(start, y + 112, anchor="nw", text=f"{ui_tokens.SOURCE_NAMES[source]} {fmt(input_count + write + output)}",
+                          fill=colors[source], font=skin.font("body"))
+            self._panel_hits.append((f"usage:source:{source}", start, y + 108, start + (right - left) // 2, y + 132))
+        if notice:
+            c.create_text(left, y + 132, anchor="nw", text=notice, width=right - left,
+                          fill=colors["text_muted"], font=skin.font("small"))
+
     def _draw_bubble(self) -> None:
         self._panel_hits = []
         panel = self.active_panel()
@@ -4334,7 +4617,10 @@ class UsagePet:
         x0, x1 = 10, self._win_w - 10
         r = ui.get("radius") or 0
         cx = self._win_w // 2
-        if rounded:
+        if panel == "usage":
+            ui_kit.bubble(c, self._usage_theme(ui), (x0, y0, x1, y1), cx, canvas_round_rect)
+            self._draw_decoration(cx, y0)
+        elif rounded:
             canvas_round_rect(
                 c, x0 + 3, y0 + 4, x1 + 3, y1 + 4, r,
                 fill=ui["bubble_shadow"], outline="",
@@ -4367,6 +4653,9 @@ class UsagePet:
         content_top = self._draw_panel_tabs(c, x0, x1, y0, ui) if tabs else y0
         if panel == "clock":
             self._draw_clock_panel(c, x0, x1, content_top, ui)
+            return
+        if panel == "usage":
+            self._draw_usage_panel(c, x0, x1, content_top, ui)
             return
         rows = self.visible_rows()
         if not rows:
@@ -4460,9 +4749,29 @@ class UsagePet:
         hover = self._hover
         english = getattr(self, "language", "zh-CN") == "en"
         if hover == "tab:quota":
-            return ["Usage panel", "View remaining AI tool allowances"] if english else ["额度板块", "查看 AI 工具剩余额度"]
+            return ["Quota panel", "View remaining AI tool allowances"] if english else ["额度板块", "查看 AI 工具剩余额度"]
         if hover == "tab:clock":
             return ["Clock panel", "Local time, stopwatch, and countdown"] if english else ["时钟板块", "本地时间、秒表和倒计时闹钟"]
+        if hover == "tab:usage":
+            return ["Local token usage"] if english else ["本地 Token 用量"]
+        if str(hover or "").startswith("usage:"):
+            view = self._usage_view
+            if view is None or not ui_kit.tooltip_ready(time.monotonic() - self._hover_since):
+                return []
+            fmt = usage_stats.format_tokens
+            if hover.startswith("usage:day:"):
+                day, count = view.days[int(hover.rsplit(":", 1)[-1])]
+                return [str(day), f"{fmt(count)} token"]
+            if hover.startswith("usage:source:"):
+                source = hover.rsplit(":", 1)[-1]
+                values = dict(view.sources).get(source)
+                if values is not None:
+                    breakdown = tr(self.language, "usage.source_tip", "输入 {input} · 缓存写入 {write}\n缓存读取 {read} · 输出 {output}",
+                                   **dict(zip(("input", "write", "read", "output"), map(fmt, values))))
+                    return [ui_tokens.SOURCE_NAMES[source], *breakdown.splitlines()]
+            if hover == "usage:comparison":
+                return [tr(self.language, "usage.comparison_tip", "与昨日同一当地时刻之前的用量比较。")]
+            return []
         if hover == "tmr_toggle":
             state = clock_module.normalize_clock_state(getattr(self, "clock_state", {}))
             if state.get("timer_ringing"):

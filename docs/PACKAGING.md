@@ -35,8 +35,8 @@ GrokUsagePet-v<version>-Windows-x64.zip
 GrokUsagePet-v<version>-Windows-x64.zip.sha256
 ```
 
-Do not publish `auth.json`, `state.vscdb`, quota snapshots, state files, logs,
-or a locally populated data directory. The CI release workflow is the preferred
+Keep credentials, quota snapshots, token ledgers, offline usage reports, state
+files, logs, and populated data directories out of release artifacts. The CI release workflow is the preferred
 source of public binaries. It builds with read-only repository permissions,
 attests the ZIP with GitHub's Sigstore-backed provenance service, creates a
 draft release, uploads both assets, and only then publishes the release.

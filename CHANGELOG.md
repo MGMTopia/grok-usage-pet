@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.4.0 — 2026-12-10
+
+- Read Claude Code and Codex CLI logs locally to show today's token usage, cache reads, and a seven-day trend.
+- Add an offline HTML report with daily trends, tool and model totals, hourly distribution, and project rankings.
+- Add a configurable day boundary and settings to hide project names, pause collection, and clear local usage data.
+- Fix read-only SQLite paths for legacy Cursor quota on Windows.
+
 ## 0.3.23 — 2026-12-08
 
 Start with Codex and Claude Code quota. Legacy Grok and Cursor meters are opt-in. Git tag: `v0.3.23`.

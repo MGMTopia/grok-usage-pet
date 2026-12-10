@@ -14,7 +14,8 @@ DEFAULT_QUOTA_ENABLED = {key: key not in LEGACY_QUOTA_SOURCE_IDS for key in QUOT
 CLOCK_MODULE_ID = "clock"
 CLOCK_SOURCE_IDS = ("time", "timer")
 DEFAULT_CLOCK_ENABLED = {key: True for key in CLOCK_SOURCE_IDS}
-INFO_PANELS = ("quota", "clock")
+USAGE_MODULE_ID = "usage"
+INFO_PANELS = ("quota", "clock", USAGE_MODULE_ID)
 LAYERS = ("pet", "interaction", "modules", "system")
 
 
@@ -70,6 +71,16 @@ def clock_module_enabled(state: dict | None) -> bool:
 def normalize_info_panel(value: object) -> str:
     text = str(value or "").strip()
     return text if text in INFO_PANELS else "quota"
+
+
+def normalize_usage_settings(raw: object) -> dict:
+    settings = _as_dict(raw)
+    hour = settings.get("day_start")
+    result = {"day_start": hour if type(hour) is int and 0 <= hour <= 6 else 0,
+              "hide_projects": settings.get("hide_projects") is True}
+    if type(settings.get("enabled")) is bool:
+        result["enabled"] = settings["enabled"]
+    return result
 
 
 def clamp_info_panel(panel: str, available: tuple[str, ...]) -> str:
@@ -140,6 +151,8 @@ def normalize_state(raw: object) -> dict:
         except (TypeError, ValueError):
             clock["timer_accumulated_ms"] = 0.0
     modules[CLOCK_MODULE_ID] = clock
+    if USAGE_MODULE_ID in modules:
+        modules[USAGE_MODULE_ID] = normalize_usage_settings(modules[USAGE_MODULE_ID])
 
     out = dict(data)
     out["schema"] = SETTINGS_SCHEMA

@@ -679,7 +679,7 @@ def load_cursor_token() -> dict | None:
     db = find_cursor_db()
     if db is None or not db.exists():
         return None
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
     try:
         cur = con.cursor()
 

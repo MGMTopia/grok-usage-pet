@@ -10,9 +10,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from pet_settings import CLOCK_MODULE_ID, QUOTA_MODULE_ID, QUOTA_SOURCE_IDS, quota_module_enabled
+from pet_settings import CLOCK_MODULE_ID, QUOTA_MODULE_ID, QUOTA_SOURCE_IDS, USAGE_MODULE_ID, quota_module_enabled
 
-KNOWN_MODULE_IDS = (QUOTA_MODULE_ID, CLOCK_MODULE_ID)
+KNOWN_MODULE_IDS = (QUOTA_MODULE_ID, CLOCK_MODULE_ID, USAGE_MODULE_ID)
 
 
 @dataclass(frozen=True)
@@ -98,8 +98,9 @@ def is_quota_enabled(state: dict | None) -> bool:
     return quota_module_enabled(state)
 
 
-def default_host() -> ModuleHost:
+def default_host(usage: InfoModule | None = None) -> ModuleHost:
     from clock_module import ClockModule
     from quota_module import QuotaModule
 
-    return ModuleHost((QuotaModule(), ClockModule()))
+    core = (QuotaModule(), ClockModule())
+    return ModuleHost(core if usage is None else (*core, usage))

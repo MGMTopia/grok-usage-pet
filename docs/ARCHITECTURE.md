@@ -11,7 +11,8 @@ AI Quota Pet
 │   └── Megumi Kato fan theme
 └── Information modules
     ├── Quota (Codex, Claude; legacy SuperGrok, Grok Bot, Cursor opt-in)
-    └── Clock (local time and stopwatch)
+    ├── Clock (local time and stopwatch)
+    └── Usage (local Codex and Claude Code token counts)
 ```
 
 ## Quota engine
@@ -69,6 +70,14 @@ Quota and clock are separate hover panels with a themed switcher. The host isola
 Disabled modules are not refreshed. Clock rows do not feed quota remaining
 reactions. Module reactions still go through `resolve_animation_state()`, so
 they cannot beat drag or an in-flight waving oneshot.
+
+## Local token usage
+
+The usage module scans local CLI session logs on its own worker. It commits
+SQLite aggregates and scan positions together, then sends the desktop view
+through a queue. The same database feeds the single-file HTML report.
+The desktop usage panel and report share theme tokens. UTC-minute buckets
+preserve local day boundaries in half-hour and quarter-hour time zones.
 
 ## Local integrations
 

@@ -19,6 +19,8 @@ state.vscdb
 *.sqlite3
 usage.json
 usage.txt
+report/usage.html
+token_ledger.sqlite-*
 pet_state.json
 dismissed.json
 *.log

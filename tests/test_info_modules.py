@@ -35,7 +35,7 @@ class InfoModuleHostTests(unittest.TestCase):
         self.assertIsNotNone(quota)
         self.assertEqual(quota.spec.id, "quota")
         self.assertTrue(quota.spec.permission_hint())
-        self.assertEqual(info_modules.known_modules(), ("quota", "clock"))
+        self.assertEqual(info_modules.known_modules(), ("quota", "clock", "usage"))
         self.assertIsNotNone(host.get("clock"))
         self.assertFalse(host.get("clock").wants_refresh({"time": True, "timer": True}))
 
