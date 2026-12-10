@@ -19,7 +19,7 @@ import time
 import tkinter as tk
 import webbrowser
 from pathlib import Path
-from tkinter import Menu, filedialog, messagebox
+from tkinter import Menu, filedialog, messagebox, simpledialog
 from tkinter import font as tkfont
 
 if getattr(sys, "frozen", False):
@@ -35,7 +35,9 @@ import info_modules
 import clock_module
 import ui_kit
 import ui_tokens
+import usage_budget
 import usage_stats
+from token_ledger import usage_day
 from localization import LANGUAGE_NAMES, SUPPORTED_LANGUAGES, normalize_language, tr
 from app_version import APP_DISPLAY_NAME, APP_VERSION, INSTALL_MARKER_NAME, INSTALL_MARKER_VALUE
 from snapshot_store import write_text_atomic
@@ -84,6 +86,7 @@ _ALPHA_HARD_LUT = bytes(255 if value >= 96 else 0 for value in range(256))
 _ALPHA_SOFT_LUT = bytes(0 if value < 16 else value for value in range(256))
 REFRESH_MS = 60_000
 TICK_MS = 40
+USAGE_ACTIONS = ("usage:report", "usage:budget_mute")
 MAX_ANIM_ELAPSED_MS = 250
 LOOK_SECTORS = 16
 LOOK_STEP_DEGREES = 360.0 / LOOK_SECTORS
@@ -1918,6 +1921,8 @@ class UsagePet:
         self._usage_requested_day = self.usage_state["day_start"]
         self._usage_clearing = False
         self._usage_csv_due = None
+        self._usage_budget_pending = None
+        self._usage_budget_notice = None
         self._usage_report_due = False
         self._usage_report_options = None
         self._usage_focus = None
@@ -2556,7 +2561,7 @@ class UsagePet:
         if "usage" in self.available_panels():
             self.canvas.focus_set()
             key = self._press_hit or ""
-            self._usage_focus = key if key.startswith("tab:") or key == "usage:report" else None
+            self._usage_focus = key if key.startswith("tab:") or key in USAGE_ACTIONS else None
         self._drag = (event.x_root, event.y_root, self.root.winfo_x(), self.root.winfo_y())
         self._last_drag_x = event.x_root
         self._drag_dx = 0
@@ -2591,6 +2596,9 @@ class UsagePet:
                     return
                 if hit == "usage:report":
                     self._open_usage_report()
+                    return
+                if hit == "usage:budget_mute":
+                    self._toggle_usage_budget_mute()
                     return
                 if hit == "tmr_toggle":
                     self._toggle_timer()
@@ -3400,8 +3408,12 @@ class UsagePet:
         tk.Label(inner, text=_t("usage.day_start", "一天从几点开始"), bg=card_bg,
                  fg=ui["settings_text"], font=ui["font_ui"]).pack(anchor="w")
         choices = [(str(hour), f"{hour}:00") for hour in range(7)]
-        themed_dropdown(inner, str(self.usage_state["day_start"]), choices,
-                        lambda hour: self._set_usage_option("day_start", int(hour))).pack(fill="x", pady=(4, 0))
+        timing = tk.Frame(inner, bg=card_bg)
+        timing.pack(fill="x", pady=(4, 0))
+        themed_dropdown(timing, str(self.usage_state["day_start"]), choices,
+                        lambda hour: self._set_usage_option("day_start", int(hour))).pack(side="left", fill="x", expand=True)
+        self._usage_budget_button = self._themed_dialog_button(timing, self._usage_budget_button_text(), self._edit_usage_budget)
+        self._usage_budget_button.pack(side="right", padx=(8, 0))
         hint(_t("usage.day_start_hint", "这个时间之前的用量算作前一天。"))
         export_row = card()
         export_range = tk.StringVar(value="30")
@@ -4047,6 +4059,9 @@ class UsagePet:
         if self._usage_clearing or self.usage_state.get(key) == value:
             return
         self.usage_state[key] = value
+        if key in {"enabled", "day_start"}:
+            self._usage_budget_pending = None
+            self._usage_budget_notice = None
         if key == "enabled" and not value:
             self._usage.stop()
             self._usage_focus = None
@@ -4103,6 +4118,79 @@ class UsagePet:
     def _report_options(self):
         return self.usage_state["day_start"], self.usage_state["hide_projects"], self.skin_id, self.language
 
+    def _usage_budget_button_text(self) -> str:
+        limit = self.usage_state.get("budget", {}).get("limit")
+        if limit:
+            return tr(self.language, "usage.budget_configured", "预算 · {limit}", limit=usage_stats.format_tokens(limit))
+        return tr(self.language, "usage.budget", "每日预算")
+
+    def _edit_usage_budget(self) -> None:
+        if self._usage_clearing:
+            return
+        lang = self.language
+        budget = dict(self.usage_state.get("budget", {}))
+        limit = simpledialog.askinteger(
+            tr(lang, "usage.budget", "每日预算"),
+            tr(lang, "usage.budget_prompt", "输入每日 Token 上限，填 0 可关闭预算。主数字不含缓存读取，提醒可能延迟最多 5 分钟。"),
+            parent=self._settings or self.root, initialvalue=budget.get("limit", 0),
+            minvalue=0, maxvalue=usage_budget.MAX_BUDGET,
+        )
+        if limit is None or limit == budget.get("limit", 0):
+            return
+        if limit:
+            budget["limit"] = limit
+        else:
+            budget.pop("limit", None)
+        self._usage_budget_pending = None
+        self._usage_budget_notice = None
+        self._set_usage_option("budget", budget)
+        self._usage_budget_button.configure(text=self._usage_budget_button_text())
+
+    def _usage_budget_day(self) -> str:
+        return usage_day(int(time.time() // 60), self.usage_state["day_start"]).isoformat()
+
+    def _toggle_usage_budget_mute(self) -> None:
+        budget = dict(self.usage_state.get("budget", {}))
+        if not budget.get("limit"):
+            return
+        day = self._usage_budget_day()
+        if budget.get("muted_day") == day:
+            budget.pop("muted_day")
+        else:
+            budget["muted_day"] = day
+            self._usage_budget_notice = None
+        self.usage_state["budget"] = budget
+        self._deliver_usage_budget()
+        self.persist()
+        self.draw()
+
+    def _collect_usage_budget(self, view) -> None:
+        if view.scan.pending or not view.has_data:
+            return
+        day = view.days[-1][0].isoformat()
+        budget = self.usage_state.get("budget", {})
+        levels = usage_budget.crossed_levels(budget, day, view.today)
+        if day == self._usage_budget_day() and levels:
+            self._usage_budget_pending = day, levels
+
+    def _deliver_usage_budget(self) -> None:
+        if self._usage_budget_pending is None:
+            return
+        day, levels = self._usage_budget_pending
+        budget = self.usage_state.get("budget", {})
+        if day != self._usage_budget_day() or not self.usage_state["enabled"] or not budget.get("limit"):
+            self._usage_budget_pending = None
+            return
+        muted = budget.get("muted_day") == day
+        if not muted and (self._drag or self._oneshot):
+            return
+        self._usage_budget_pending = None
+        self.usage_state["budget"] = usage_budget.remember_levels(budget, day, levels)
+        self.persist()
+        if not muted:
+            self._usage_budget_notice = time.monotonic() + 5, levels
+            self._play_module_reaction("jumping")
+
     def _show_usage_report(self, path: Path) -> None:
         try:
             if os.name == "nt":
@@ -4141,6 +4229,7 @@ class UsagePet:
             self._usage_error = not result.ok
             if result.snapshot:
                 self._usage_view = result.snapshot["view"]
+                self._collect_usage_budget(self._usage_view)
                 if self._usage_view.scan.pending:
                     self._usage_due = time.monotonic() + 0.1
         if self._usage_clearing and not self._usage.busy:
@@ -4151,6 +4240,10 @@ class UsagePet:
             else:
                 self._usage_view = None
                 self._usage_error = False
+                budget = self.usage_state.get("budget", {})
+                if "notified" in budget:
+                    budget.pop("notified")
+                    self.persist()
                 self._toast(tr(self.language, "usage.cleared", "用量数据已清除。"))
             self._usage_clearing = False
         if not self._usage_clearing and not self._usage.busy and self._usage_csv_due is not None:
@@ -4170,6 +4263,7 @@ class UsagePet:
                 self._usage_requested_day = self.usage_state["day_start"]
                 if self._usage.request(self._usage_requested_day):
                     self._usage_due = time.monotonic() + usage_stats.REFRESH_MS / 1000
+        self._deliver_usage_budget()
         self.root.after(150, self._poll_usage)
 
     def _usage_tab_key(self, _event, *, backwards: bool = False):
@@ -4179,7 +4273,7 @@ class UsagePet:
             self._reveal_bars(jump=False)
             self.draw()
         self._cancel_collapse()
-        keys = [key for key, *_box in self._panel_hits if key.startswith("tab:") or key == "usage:report"]
+        keys = [key for key, *_box in self._panel_hits if key.startswith("tab:") or key in USAGE_ACTIONS]
         if keys:
             step = -1 if backwards else 1
             index = keys.index(self._usage_focus) + step if self._usage_focus in keys else (len(keys) - 1 if backwards else 0)
@@ -4194,6 +4288,9 @@ class UsagePet:
             return "break"
         if self.bars_visible() and self.active_panel() == "usage" and key == "usage:report":
             self._open_usage_report()
+            return "break"
+        if self.bars_visible() and self.active_panel() == "usage" and key == "usage:budget_mute":
+            self._toggle_usage_budget_mute()
             return "break"
         return None
 
@@ -4324,6 +4421,8 @@ class UsagePet:
 
         if self.bars_visible():
             self._draw_bubble()
+        if getattr(self, "_usage_budget_notice", None):
+            self._draw_usage_budget_notice()
         if self._hover in BUBBLE_ROWS or str(self._hover or "").startswith(("tmr_", "tab:", "usage:")):
             self._draw_reset_tip()
 
@@ -4605,9 +4704,20 @@ class UsagePet:
         view = self._usage_view
         notice = self._usage_notice(view)
         busy = self._usage_report_due or self._usage_report_options is not None
+        budget = self.usage_state.get("budget", {})
+        limit = budget.get("limit")
+        day = self._usage_budget_day()
+        muted = budget.get("muted_day") == day
+        if limit:
+            mute = (left, y + 155, left + 116, y + 179)
+            key = "usage:budget_mute"
+            label = tr(lang, "usage.budget_unmute", "取消今日静音") if muted else tr(lang, "usage.budget_mute", "今日静音")
+            ui_kit.panel_button(c, skin, mute, label, self._hover == key,
+                                getattr(self, "_press_hit", None) == key, self._usage_focus == key)
+            self._panel_hits.append((key, *mute))
         button = (right - 116, y + 155, right, y + 179)
         label = tr(lang, "usage.report_preparing", "正在生成报表…") if busy else tr(lang, "usage.report", "打开报表 ›")
-        ui_kit.report_button(c, skin, button, label, self._hover == "usage:report",
+        ui_kit.panel_button(c, skin, button, label, self._hover == "usage:report",
                              getattr(self, "_press_hit", None) == "usage:report", self._usage_focus == "usage:report",
                              disabled=busy or self._preview_mode)
         self._panel_hits.append(("usage:report", *button))
@@ -4621,11 +4731,17 @@ class UsagePet:
             comparison = tr(lang, "usage.comparison", "较昨日 {value}", value=mark)
         else:
             comparison = ""
+        level = usage_budget.budget_level(view.today, limit) if view.days[-1][0].isoformat() == day else 0
+        tone = "danger" if level == 100 else "warn" if level == 80 else "text_strong"
         ui_kit.big_number(c, skin, left, right, y + 8,
-                          tr(lang, "usage.today", "今日 token · 不含缓存读取"), fmt(view.today), comparison)
+                          tr(lang, "usage.today", "今日 token · 不含缓存读取"), fmt(view.today), comparison, tone=tone)
         self._panel_hits.append(("usage:comparison", right - 112, y + 24, right, y + 48))
         cache = tr(lang, "usage.cache", "缓存读取 {count}", count=fmt(view.cache_read))
         c.create_text(left, y + 55, anchor="nw", text=cache, fill=colors["text_muted"], font=skin.font("body"))
+        if limit:
+            label = (tr(lang, "usage.budget_level", "预算 {limit} · 已达 {level}%", limit=fmt(limit), level=level)
+                     if level else tr(lang, "usage.budget_label", "预算 {limit}", limit=fmt(limit)))
+            c.create_text(right, y + 55, anchor="ne", text=label, fill=colors[tone], font=skin.font("small"))
         values = tuple(total for _day, total in view.days)
         self._panel_hits.extend(ui_kit.sparkline(c, skin, left, right, y + 76, 28, values, self._hover))
         for index, (source, (input_count, write, _read, output)) in enumerate(view.sources):
@@ -4636,6 +4752,27 @@ class UsagePet:
         if notice:
             c.create_text(left, y + 132, anchor="nw", text=notice, width=right - left,
                           fill=colors["text_muted"], font=skin.font("small"))
+
+    def _draw_usage_budget_notice(self) -> None:
+        expiry, levels = self._usage_budget_notice
+        if time.monotonic() >= expiry:
+            self._usage_budget_notice = None
+            return
+        if self._drag:
+            return
+        skin = self._usage_theme(style())
+        tone = "danger" if levels[-1] == 100 else "warn"
+        lang = self.language
+        message = (tr(lang, "usage.budget_reached_both", "每日预算已达 80% 和 100%") if len(levels) == 2 else
+                   tr(lang, "usage.budget_reached", "每日预算已达 {level}%", level=levels[-1]))
+        canvas = self.canvas
+        top = self._sprite_y + 7
+        width = min(self._win_w - 16, 220)
+        center = self._win_w / 2
+        left, right = center - width / 2, center + width / 2
+        canvas_round_rect(canvas, left, top, right, top + 34, 8, fill=skin.colors["surface"], outline=skin.colors[tone])
+        canvas.create_text(center, top + 17, text=message, width=width - 12, justify="center",
+                           font=skin.font("body"), fill=skin.colors[tone])
 
     def _draw_bubble(self) -> None:
         self._panel_hits = []
