@@ -54,8 +54,13 @@ network, or read real Grok/Cursor credentials.
 - `info_modules.py`: optional module host
 - `quota_module.py`: quota as an optional information module
 - `clock_module.py`: local clock panel and themed alarm
+- `token_ledger.py`: local session parsing, incremental scan positions and SQLite token totals
+- `usage_stats.py`: background usage worker and daily summaries
+- `usage_report.py`: standalone offline HTML report
+- `ui_tokens.py` and `ui_kit.py`: usage theme tokens and canvas controls
 - `app_update.py`: GitHub Release check and verified portable update
 - `tests/`: offline unit and smoke tests
 
-Keep credential access inside the provider layer. New tests must use temporary
-fixtures and mocks rather than real local sessions.
+Keep credential access inside the provider layer. Use temporary synthetic
+session logs and mocks in automated tests. The report and token database are
+machine-local artifacts.

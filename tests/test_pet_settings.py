@@ -76,7 +76,7 @@ class SettingsMigrationTests(unittest.TestCase):
         self.assertEqual(state["pet"]["skin"], "original")
         self.assertEqual(state["x"], 8)
         self.assertEqual(state["enabled"], dict(DEFAULT_QUOTA_ENABLED))
-        self.assertEqual(info_modules.known_modules(), ("quota", "clock"))
+        self.assertEqual(info_modules.known_modules(), ("quota", "clock", "usage"))
         self.assertEqual(state["modules"]["clock"]["enabled"]["time"], True)
 
     def test_normalize_is_idempotent(self) -> None:

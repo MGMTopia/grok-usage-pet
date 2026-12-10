@@ -148,7 +148,8 @@ foreach ($skinId in $releaseSkins) {
     }
 }
 
-$forbidden = @("auth.json", ".credentials.json", "state.vscdb", "pet_state.json", "usage.json", "usage.txt", "pet.log", "watch.log")
+$forbidden = @("auth.json", ".credentials.json", "state.vscdb", "pet_state.json", "usage.json", "usage.txt", "pet.log", "watch.log",
+    "token_ledger.sqlite", "token_ledger.sqlite-journal", "token_ledger.sqlite-wal", "token_ledger.sqlite-shm", "usage.html")
 $leaks = Get-ChildItem -LiteralPath $out -Recurse -File | Where-Object { $forbidden -contains $_.Name.ToLowerInvariant() }
 if ($leaks) { throw "pack contains forbidden user data: $($leaks.FullName -join ', ')" }
 

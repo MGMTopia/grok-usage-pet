@@ -1,6 +1,6 @@
 # AI 额度桌宠 · AI Quota Pet
 
-**在 Windows 桌面随时看 Claude Code 和 Codex 还剩多少额度。**
+**在 Windows 桌面查看 Claude Code 与 Codex 的订阅额度和本机 Token 用量。**
 
 [**下载 Windows 版**](https://github.com/MGMTopia/grok-usage-pet/releases/latest) · [支持的套餐](#支持的套餐) · [English](README.md)
 
@@ -12,11 +12,15 @@
 
 ## 安装
 
-1. 从[最新版发布页](https://github.com/MGMTopia/grok-usage-pet/releases/latest)下载 **`GrokUsagePet-v0.3.23-Windows-x64.zip`**。支持 Windows 10/11 x64，无需安装 Python。
+1. 从[最新版发布页](https://github.com/MGMTopia/grok-usage-pet/releases/latest)下载 **`GrokUsagePet-v0.4.0-Windows-x64.zip`**。支持 Windows 10/11 x64，无需安装 Python。
 2. 解压**整个文件夹**（含 `_internal`），双击 `GrokUsagePet.exe`。
 3. 在本机登录你使用的工具。Codex 用 `codex login` 登录 ChatGPT 账号，Claude Code 在会话中输入 `/login` 登录 Claude 订阅账号。登录后可右键寄居蟹选择「刷新」。
 
 桌宠复用本机登录向对应服务查询额度，无需另注册账号，也不会上传你的代码或提示词。[数据与凭据说明](SECURITY.md)
+
+## 本地 Token 用量
+
+顶部「用量」显示 Claude Code 和 Codex CLI 本机日志的今日 Token、缓存读取和近 7 天趋势。点「打开报表」可离线查看工具、模型、项目和小时分布。「设置 → Token 用量」可以调整日界线、隐藏报表中的项目名、暂停统计和清除数据。[统计口径与操作说明](docs/USAGE.zh-CN.md#本地-token-用量)
 
 ## 支持的套餐
 

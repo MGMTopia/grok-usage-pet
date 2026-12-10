@@ -81,6 +81,21 @@ The app does not upload source code, project files, chats, or prompts.
 GitHub CDN redirects are accepted only when they originate from an allowlisted
 versioned release-asset URL; arbitrary CDN URLs cannot be requested directly.
 
+## Local token usage
+
+This module reads local Claude Code `projects/**/*.jsonl` and Codex
+`sessions/**/rollout-*.jsonl` files. It honors `CLAUDE_CONFIG_DIR` and
+`CODEX_HOME`. When turned off, it stops scanning session files. This module
+uses no credentials or network services.
+
+`token_ledger.sqlite` stores token counts, model names, project folder labels,
+and incremental scan metadata. It never stores prompts, chat content, source
+code, or full project paths. The self-contained `report/usage.html` is generated
+when requested and can include local model and project names. Enable **Hide
+project names** before generating a report for others. **Clear token usage
+data** removes the ledger and the report and pauses collection. Uninstall also
+removes both files.
+
 ## Local data
 
 The app stores UI state, logs, and the last usable quota snapshot under
