@@ -88,13 +88,23 @@ This module reads local Claude Code `projects/**/*.jsonl` and Codex
 `CODEX_HOME`. When turned off, it stops scanning session files. This module
 uses no credentials or network services.
 
+Grok Build history reads `sessions/*/*/usage.json` under `GROK_HOME` and
+retains costs already present in completed turns. The optional Cursor desktop
+stop hook saves allowlisted numeric counters, a model name and a project-folder
+label. Event identifiers are hashed. The hook reads no login files, writes no
+dialogue, and sends no network requests. It is independent of the startup hook.
+
 `token_ledger.sqlite` stores token counts, model names, project folder labels,
 and incremental scan metadata. It never stores prompts, chat content, source
 code, or full project paths. The self-contained `report/usage.html` is generated
 when requested and can include local model and project names. Enable **Hide
 project names** before generating a report for others. **Clear token usage
 data** removes the ledger and the report and pauses collection. Uninstall also
-removes both files.
+removes those files.
+
+Cursor CSV import reads the file the user selects and stores only daily USD aggregates
+and counts in `cursor-spend.json`. Clear token usage and uninstall also remove that
+snapshot. The optional API cost estimate reads the bundled rate table locally.
 
 CSV exports contain the selected local daily totals. The project-name setting
 also applies to CSV. Text fields that could otherwise start a formula are

@@ -7,14 +7,16 @@ import hashlib
 import html
 import json
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta, tzinfo
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 
+from local_usage_sources import format_cost
 from localization import normalize_language, tr
 from snapshot_store import write_text_atomic
-from token_ledger import UsageRow
-from ui_tokens import Theme, css_variables
+from token_ledger import UsageRow, usage_day
+from ui_tokens import SOURCE_NAMES, Theme, css_variables
 from usage_csv import project_labels, report_csv
+from usage_pricing import load_pricing, summarize_estimate
 
 _STYLE = """
 * { box-sizing: border-box }
@@ -102,7 +104,7 @@ function drawTable(id, items, shares = false) {
 function drawTrend(days, rows) {
   const groupSource = byId("by-source").checked;
   const includeCache = byId("show-cache").checked;
-  const keys = groupSource ? ["claude_code", "codex"] : ["input", "cache_write", "output"];
+  const keys = groupSource ? data.sources : ["input", "cache_write", "output"];
   const buckets = new Map(days.map(day => [day, {groups: keys.map(() => 0), cache: 0}]));
   for (const row of rows) {
     const bucket = buckets.get(row[0]);
@@ -252,16 +254,26 @@ def report_data(rows: tuple[UsageRow, ...], day_start: int, hide_projects: bool,
     projects = project_labels(rows)
     ids = {name: i for i, name in enumerate(projects, 1)}
     buckets = defaultdict(lambda: [0, 0, 0, 0])
+    grok_cost = defaultdict(lambda: [0, 0, 0])
     for row in rows:
         local = datetime.fromtimestamp(row.minute * 60, UTC).astimezone(zone)
         day = (local - timedelta(hours=day_start)).date().isoformat()
         key = day, local.hour, row.source, row.model, ids.get(row.project, 0)
         for i, count in enumerate((row.input, row.cache_write, row.cache_read, row.output)):
             buckets[key][i] += count
+        if row.source == "grok_build":
+            daily = grok_cost[day]
+            if row.cost_ticks is None:
+                daily[2] += 1
+            else:
+                daily[0] += row.cost_ticks
+                daily[1] += 1
     return {
         "today": today, "earliest": min((key[0] for key in buckets), default=None),
         "rows": [(*key, *buckets[key]) for key in sorted(buckets)],
         "projects": [] if hide_projects else projects,
+        "grok_cost": [(day, str(ticks), priced, missing)
+                      for day, (ticks, priced, missing) in sorted(grok_cost.items())],
     }
 
 
@@ -280,7 +292,10 @@ def _picture(icon: Path | None) -> str:
 
 
 def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: str, day_start: int,
-                 hide_projects: bool, *, icon: Path | None = None, scanning: bool = False) -> None:
+                 hide_projects: bool, *, icon: Path | None = None, scanning: bool = False,
+                 cursor_capture: bool = False,
+                 cursor_spend: tuple[tuple[str, tuple[int, int, int]], ...] = (),
+                 estimate: bool = False) -> None:
     language = normalize_language(language)
 
     def label(key, zh, **values):
@@ -290,13 +305,71 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
         return html.escape(label(key, zh, **values))
 
     data = report_data(rows, day_start, hide_projects)
+    cost_days = [(day, int(ticks), priced, missing)
+                 for day, ticks, priced, missing in data.pop("grok_cost") if day <= data["today"]]
+    priced_count = sum(priced for _, _, priced, _ in cost_days)
+    missing_count = sum(missing for _, _, _, missing in cost_days)
+    cost_total = format_cost(sum(ticks for _, ticks, _, _ in cost_days) if priced_count else None)
+    cost_rows = "".join(
+        f"<tr><td>{day}</td><td>{format_cost(ticks if priced else None)}</td>"
+        f"<td>{priced}</td><td>{missing}</td></tr>"
+        for day, ticks, priced, missing in reversed(cost_days)
+    )
+    if not cost_rows:
+        cost_rows = f'<tr><td colspan="4">{esc("grok_cost_empty", "本机记录中暂无 Grok Build 金额")}</td></tr>'
+
+    cursor_turns = sum(row.source == "cursor_ide" for row in rows)
+    if cursor_turns:
+        cursor_status = tr(language, "usage.cursor_spend_tokens",
+                           "Cursor · 已记录 {count} 轮，未提供金额", count=cursor_turns)
+    elif cursor_capture:
+        cursor_status = tr(language, "usage.cursor_spend_wait", "Cursor · 等待桌面 Agent 完成一轮")
+    else:
+        cursor_status = tr(language, "usage.cursor_spend_off", "Cursor · 本地采集未开启")
+
+    cursor_report = ""
+    if cursor_spend:
+        cursor_cost = (
+            sum(ticks for _, (ticks, _, _) in cursor_spend)
+            if any(priced for _, (_, priced, _) in cursor_spend) else None
+        )
+        cursor_rows = "".join(
+            f"<tr><td>{html.escape(day)}</td><td>{format_cost(ticks if priced else None)}</td>"
+            f"<td>{priced}</td><td>{missing}</td></tr>"
+            for day, (ticks, priced, missing) in reversed(cursor_spend)
+        )
+        cursor_report = f'''<p>{esc("cursor_csv_total", "Cursor 导出文件 Cost 列合计")} <strong id="cursor-cost-total">{format_cost(cursor_cost)}</strong></p>
+<p>{esc("cursor_csv_scope", "仅覆盖最近导入的文件。按 UTC 分日，Cost 列金额依 Cursor 的统计口径。")}</p>
+<table><thead><tr><th scope="col">{esc("date", "日期")}</th><th scope="col">USD</th>
+<th scope="col">{esc("grok_cost_priced", "有金额的轮次")}</th>
+<th scope="col">{esc("grok_cost_missing", "缺少金额的轮次")}</th></tr></thead><tbody>{cursor_rows}</tbody></table>'''
+    estimate_report = ""
+    if estimate:
+        price_date, _ = load_pricing()
+        through_today = (row for row in rows if usage_day(row.minute, day_start).isoformat() <= data["today"])
+        total, unpriced = summarize_estimate(through_today)
+        unknown = label("unknown", "未知")
+        models = html.escape(", ".join(model or unknown for model in unpriced))
+        missing_prices = f'<p>{esc("estimate_unpriced", "无价格")} {models}</p>' if unpriced else ""
+        stale = ""
+        if (date.fromisoformat(data["today"]) - price_date).days > 180:
+            stale = f'<p>{esc("estimate_stale", "价格表已超过 180 天，请以最新公开价格为准。")}</p>'
+        estimate_report = f'''<section>
+<h2>{esc("estimate_title", "历史 API 等价估算（非账单）")}</h2>
+<p><strong id="est-cost-total">{format_cost(total)}</strong></p>
+<p>{esc("estimate_scope", "以随程序发布的标准 API 基础单价计算，缓存写入采用短时单价。订阅实际费用以账单为准。")}</p>
+<p>{esc("estimate_date", "价格表日期 {date}", date=price_date.isoformat())}</p>
+{missing_prices}{stale}
+</section>'''
     data["labels"] = {
         "input": label("input", "未命中输入"), "cache_write": label("cache_write", "缓存写入"),
         "cache_read": label("cache_read", "缓存读取"), "output": label("output", "输出"),
-        "claude_code": "Claude Code", "codex": "Codex",
+        **SOURCE_NAMES,
         "unknown": label("unknown", "未知"), "project": label("project", "项目"), "empty": label("empty", "所选范围暂无数据"),
     }
-    data["csv"] = report_csv(rows, project_labels(rows), day_start, hide_projects, data["labels"]["project"])
+    data["csv"] = report_csv(rows, project_labels(rows), day_start, hide_projects, data["labels"]["project"],
+                             estimate=estimate)
+    data["sources"] = [source for source in SOURCE_NAMES if any(row.source == source for row in rows)]
     data_json = json.dumps(data, ensure_ascii=True, separators=(",", ":")).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     script_hash = base64.b64encode(hashlib.sha256(_SCRIPT.encode()).digest()).decode()
     summary = "".join(
@@ -328,6 +401,22 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 {_STYLE}</style>
 <main>
 <header>{_picture(icon)}<div><h1>{title}</h1><p>{esc("scope", "主数字为未命中输入、缓存写入和输出之和。缓存读取单独显示。")}</p></div></header>
+<section>
+<h2>{esc("grok_cost", "Grok Build 本机记录的花费")}</h2>
+<p>{esc("grok_cost_hint", "仅汇总 Grok Build 原始记录中已有的美元金额。缺失金额的轮次单独列出。")}</p>
+<p>{esc("grok_cost_total", "全部历史已记录")} <strong id="grok-cost-total">{cost_total}</strong>
+ · {esc("grok_cost_missing", "缺少金额的轮次")} <span id="grok-cost-missing">{missing_count}</span></p>
+<table><thead><tr><th scope="col">{esc("date", "日期")}</th><th scope="col">USD</th>
+<th scope="col">{esc("grok_cost_priced", "有金额的轮次")}</th>
+<th scope="col">{esc("grok_cost_missing", "缺少金额的轮次")}</th></tr></thead><tbody id="grok-cost-days">{cost_rows}</tbody></table>
+</section>
+<section>
+<h2>{esc("cursor_spend_heading", "Cursor 本机用量")}</h2>
+<p id="cursor-spend-status">{html.escape(cursor_status)}</p>
+<p>{esc("cursor_spend_hint", "桌面 Hook 只提供 Token 数量。可在设置中导入 Cursor 用量 CSV 查看金额。")}</p>
+{cursor_report}
+</section>
+{estimate_report}
 <section aria-label="{esc("overview", "用量概览")}">
 <div class="totals">{summary}</div>
 <p>{esc("earliest", "最早可用日期 {date} · 日界线 {hour}:00", date=data["earliest"] or "—", hour=day_start)}</p>{partial}

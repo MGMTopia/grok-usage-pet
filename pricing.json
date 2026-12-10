@@ -1,0 +1,55 @@
+{
+  "effective_date": "2026-12-11",
+  "rates_usd_per_million": ["input", "cache_write", "cache_read", "output"],
+  "providers": [
+    {
+      "source": "https://developers.openai.com/api/docs/pricing?latest-pricing=standard",
+      "models": {
+        "gpt-6.2-astra": [4, 5, 0.2, 20],
+        "gpt-6.2-sol": [1, 1.25, 0.05, 5],
+        "gpt-6-astra": [5, 6.25, 0.5, 25],
+        "gpt-6.1-sol": [1, 1.25, 0.05, 5],
+        "gpt-6.1-terra": [0.5, 0.625, 0.025, 2.5],
+        "gpt-6-luna": [0.05, 0.0625, 0.005, 0.25],
+        "gpt-6-sol": [2, 2.5, 0.2, 10],
+        "gpt-5.6-sol": [5, 6.25, 0.5, 30],
+        "gpt-5.6-terra": [2, 2.5, 0.2, 12],
+        "gpt-5.6-luna": [0.2, 0.25, 0.02, 1.2],
+        "gpt-5.5": [5, 5, 0.5, 30],
+        "gpt-5.4": [2.5, 2.5, 0.25, 15],
+        "gpt-5.4-mini": [0.75, 0.75, 0.075, 4.5],
+        "gpt-5.2": [1.75, 1.75, 0.175, 14]
+      }
+    },
+    {
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.2-codex",
+      "models": {"gpt-5.2-codex": [1.75, 1.75, 0.175, 14]}
+    },
+    {
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "models": {
+        "claude-opus-5-5": [4, 5, 0.2, 20],
+        "claude-opus-5": [5, 6.25, 0.5, 25],
+        "claude-opus-4-8": [5, 6.25, 0.5, 25],
+        "claude-opus-4-7": [5, 6.25, 0.5, 25],
+        "claude-opus-4-6": [5, 6.25, 0.5, 25],
+        "claude-sonnet-5-5": [2, 2.5, 0.1, 10],
+        "claude-sonnet-4-6": [3, 3.75, 0.3, 15],
+        "claude-sonnet-4-5": [3, 3.75, 0.3, 15],
+        "claude-haiku-4-5": [1, 1.25, 0.1, 5]
+      }
+    },
+    {
+      "source": "https://docs.x.ai/developers/pricing",
+      "models": {
+        "grok-build-0.1": [1, 1, 0.2, 2],
+        "grok-4.7": [2, 2, 0.5, 6],
+        "grok-4.6": [2, 2, 0.5, 6],
+        "grok-4.5": [2, 2, 0.3, 6],
+        "grok-4.3": [1.25, 1.25, 0.2, 2.5],
+        "grok-4.20-0309-reasoning": [1.25, 1.25, 0.2, 2.5],
+        "grok-4.20-multi-agent-0309": [1.25, 1.25, 0.2, 2.5]
+      }
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 AI Quota Pet / AI 额度桌宠
 ==============
 
-版本：0.4.1（v0.4.1）
+版本：0.4.2（v0.4.2）
 
 桌宠默认显示 Codex 和 Claude Code 订阅的 5 小时及周额度。
 The X Subscription 的共享周额度暂不支持自动查询，请到 https://grok.com/dashboard/usage 查看。
@@ -14,7 +14,7 @@ The X Subscription 的共享周额度暂不支持自动查询，请到 https://g
 
 即插即用
 --------
-1. 解压整个「GrokUsagePet-v0.4.1-Windows-x64」文件夹，不要只拷贝 exe。
+1. 解压整个「GrokUsagePet-v0.4.2-Windows-x64」文件夹，不要只拷贝 exe。
 2. 本机先登录一次（登哪个就显示哪条；不必一直开着软件）：
    - Codex：本机 ChatGPT 登录过 Codex（codex login），不要用纯 API Key 模式
    - Claude：Claude Code 订阅登录（claude /login）。纯 API Key 没有剩余百分比
@@ -43,7 +43,8 @@ The X Subscription 的共享周额度暂不支持自动查询，请到 https://g
 ---------------
 展开桌宠后选「用量」，查看今日 Token、缓存读取和近 7 天趋势。主数字包含未命中缓存的输入、缓存写入和输出。
 「打开报表」会生成离线 HTML，可查看模型、来源、项目和小时分布。
-统计仅使用本机 Claude Code 和 Codex CLI 日志。首次扫描在后台进行。可在「设置 → Token 用量」调整日界线、隐藏项目名、暂停或清除数据。
+统计使用本机 Claude Code、Codex CLI 和 Grok Build 的用量记录。首次扫描在后台进行。可在「设置 → Token 用量」调整日界线、隐藏项目名、暂停或清除数据。
+Grok Build 本机金额可直接查看。Cursor 可通过「导入 Cursor 用量 CSV」离线查看导出文件金额。API 等价费用估算默认关闭，使用内置价格表。
 报表与设置可导出选定范围的每日 CSV，Excel 可以直接打开。开启隐藏项目名后，导出用编号代替项目名。
 在「设置 → Token 用量 → 每日预算」填入上限。达到 80% 或 100% 时会提醒，填 0 可关闭预算。用量板块可当天静音。
 若服务明确返回统一套餐名称或账单格式已不兼容，会隐藏受影响的旧读数。

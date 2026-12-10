@@ -56,8 +56,10 @@ network, or read real Grok/Cursor credentials.
 - `clock_module.py`: local clock panel and themed alarm
 - `token_ledger.py`: local session parsing, incremental scan positions and SQLite token totals
 - `usage_stats.py`: background usage worker and daily summaries
+- `local_usage_sources.py`: persisted Grok Build USD amounts and opt-in Cursor desktop stop events
 - `usage_report.py`: standalone offline HTML report
 - `usage_csv.py`: daily CSV aggregation and spreadsheet-safe text fields
+- `usage_pricing.py` and `pricing.json`: offline API-equivalent token cost estimates and their public sources
 - `usage_budget.py`: daily budget thresholds and persisted notification state
 - `ui_tokens.py` and `ui_kit.py`: usage theme tokens and canvas controls
 - `app_update.py`: GitHub Release check and verified portable update

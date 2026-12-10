@@ -12,6 +12,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path, PureWindowsPath
+import local_usage_sources
 
 SCAN_BYTES = 64 * 1024 * 1024
 MAX_RECORD_BYTES = 8 * 1024 * 1024
@@ -51,6 +52,7 @@ class UsageRow:
     output: int
     reasoning: int
     calls: int
+    cost_ticks: int | None = None
 
     @property
     def total(self) -> int:
@@ -360,8 +362,9 @@ def _read_file(db, collector, source_file, budget, cancelled):
 
 
 class TokenLedger:
-    def __init__(self, database: Path, collectors=None):
+    def __init__(self, database: Path, collectors=None, *, grok_sessions: Path | None = None):
         self.database = Path(database)
+        self.grok_sessions = local_usage_sources.grok_root() if collectors is None else grok_sessions
         self.collectors = local_collectors() if collectors is None else tuple(collectors)
 
     def scan(self, byte_budget: int = SCAN_BYTES, *, cancelled=lambda: False) -> ScanResult:
@@ -372,7 +375,12 @@ class TokenLedger:
         pending, bad, inferred = False, 0, 0
         with closing(sqlite3.connect(self.database)) as db, db:
             db.executescript(SCHEMA)
+            db.executescript(local_usage_sources.SCHEMA)
             db.execute("BEGIN IMMEDIATE")
+            if self.grok_sessions is not None and not cancelled():
+                pending, bad, failed = local_usage_sources.scan_grok(db, self.grok_sessions, byte_budget, cancelled)
+                if failed:
+                    errors.append("grok_build")
             for index, collector in enumerate(self.collectors):
                 if cancelled():
                     break
@@ -424,15 +432,48 @@ class TokenLedger:
             return ()
         # Read-only so the UI cannot recreate a database while data is being cleared.
         with closing(sqlite3.connect(self.database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-            return tuple(UsageRow(*row) for row in db.execute(
-                "SELECT * FROM usage WHERE minute >= ? ORDER BY minute", (-2**63 if start_minute is None else start_minute,)
-            ))
+            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            start = -2**63 if start_minute is None else start_minute
+            rows = []
+            if "usage" in tables:
+                rows.extend(UsageRow(*row) for row in db.execute("SELECT * FROM usage WHERE minute >= ?", (start,)))
+            if "local_turns" in tables:
+                rows.extend(UsageRow(*row) for row in db.execute(
+                    """SELECT minute, source, model, project, input, cache_write, cache_read,
+                       output, reasoning, calls, cost_ticks FROM local_turns WHERE minute >= ?""", (start,)))
+            return tuple(sorted(rows, key=lambda row: row.minute))
 
     def earliest_minute(self) -> int | None:
         if not self.database.is_file():
             return None
         with closing(sqlite3.connect(self.database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-            return db.execute("SELECT min(minute) FROM usage").fetchone()[0]
+            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            earliest = []
+            if "usage" in tables:
+                earliest.append(db.execute("SELECT min(minute) FROM usage").fetchone()[0])
+            if "local_turns" in tables:
+                earliest.append(db.execute("SELECT min(minute) FROM local_turns").fetchone()[0])
+            return min((minute for minute in earliest if minute is not None), default=None)
+
+    def spend_summary(self) -> tuple[int | None, int, int]:
+        """All-time Grok recorded ticks, unpriced Grok turns, and Cursor turns."""
+        if not self.database.is_file():
+            return None, 0, 0
+        with closing(sqlite3.connect(self.database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='local_turns'").fetchone():
+                return None, 0, 0
+            # Sum in Python so extremely large histories cannot overflow SQLite's integer SUM.
+            known = None
+            missing = cursor = 0
+            for source, cost in db.execute("SELECT source, cost_ticks FROM local_turns"):
+                if source == "cursor_ide":
+                    cursor += 1
+                elif source == "grok_build":
+                    if cost is None:
+                        missing += 1
+                    else:
+                        known = (known or 0) + cost
+            return known, missing, cursor
 
 
 def usage_day(minute: int, day_start: int = 0, zone: tzinfo | None = None) -> date:
