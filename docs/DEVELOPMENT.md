@@ -57,6 +57,8 @@ network, or read real Grok/Cursor credentials.
 - `token_ledger.py`: local session parsing, incremental scan positions and SQLite token totals
 - `usage_stats.py`: background usage worker and daily summaries
 - `usage_report.py`: standalone offline HTML report
+- `usage_csv.py`: daily CSV aggregation and spreadsheet-safe text fields
+- `usage_budget.py`: daily budget thresholds and persisted notification state
 - `ui_tokens.py` and `ui_kit.py`: usage theme tokens and canvas controls
 - `app_update.py`: GitHub Release check and verified portable update
 - `tests/`: offline unit and smoke tests

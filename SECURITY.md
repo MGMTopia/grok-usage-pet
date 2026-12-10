@@ -96,6 +96,10 @@ project names** before generating a report for others. **Clear token usage
 data** removes the ledger and the report and pauses collection. Uninstall also
 removes both files.
 
+CSV exports contain the selected local daily totals. The project-name setting
+also applies to CSV. Text fields that could otherwise start a formula are
+exported as text. Exported files are managed separately by the user.
+
 ## Local data
 
 The app stores UI state, logs, and the last usable quota snapshot under

@@ -21,6 +21,8 @@ usage.json
 usage.txt
 report/usage.html
 token_ledger.sqlite-*
+token-usage.csv
+token-usage-*.csv
 pet_state.json
 dismissed.json
 *.log
