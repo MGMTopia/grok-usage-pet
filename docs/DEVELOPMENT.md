@@ -38,6 +38,34 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\run-tests.ps1
 Tests are offline. They do not open the production Tk window, access the
 network, or read real Grok/Cursor credentials.
 
+## Upgrade safety
+
+Once a user installs a release, the only way to fix it is the next release.
+That release is downloaded and applied by the updater of the version the user
+already has, and if the new build fails its smoke test or exits early the
+updater rolls back to the old build, which then reads whatever the new one
+wrote. `tests/test_upgrade_safety.py` pins these rules:
+
+- **Release layout is frozen.** Keep the asset names
+  `GrokUsagePet-vX.Y.Z-Windows-x64.zip` and `.zip.sha256`, one top-level
+  folder of the same name containing `GrokUsagePet.exe`, `_internal` and the
+  `.grok-usage-pet-install` marker, plus `register_watch.ps1 -Action Enable`
+  and `GrokUsagePet.exe --smoke-test`. Always build with `pack-windows.ps1`.
+- **Local data only grows.** `token_ledger.sqlite` carries `PRAGMA
+  user_version`. A schema change adds new tables or indexes with a new
+  migration in `token_ledger._migrate` and bumps `SCHEMA_VERSION`; never rename,
+  drop or add columns to an existing table, because released builds still
+  read those tables (v0.4.x uses `SELECT *` on `usage`). Never lower
+  `user_version`. Add the new schema to the frozen copies in the test.
+- **Settings stay readable both ways.** `pet_state.json` keeps its flat
+  aliases. Any reader of a local file must tolerate missing, empty, truncated
+  and non-UTF-8 content (catch `ValueError`, not only `JSONDecodeError`).
+- **Broken local state heals itself.** An unreadable ledger is moved aside as
+  `token_ledger.sqlite.corrupt-<time>` (two copies kept) and rebuilt from the
+  CLI logs; a locked database is never treated as corrupt.
+- **Startup never depends on local data.** Missing or broken settings, ledger,
+  snapshots or hook files may disable a feature but must not stop the pet.
+
 ## Display changes
 
 Settings, the pet menu, and custom notices fit the active Windows monitor's

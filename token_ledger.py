@@ -40,6 +40,47 @@ CREATE TABLE IF NOT EXISTS paused (source TEXT PRIMARY KEY);
 """
 
 
+# Bump only with a new migration below. Migrations must stay additive (new
+# tables or indexes, never renamed/dropped columns) so an older build that the
+# updater rolls back to can still read the database. See docs/DEVELOPMENT.md.
+SCHEMA_VERSION = 1
+USAGE_COLUMNS = "minute, source, model, project, input, cache_write, cache_read, output, reasoning, calls"
+
+
+def _migrate(db: sqlite3.Connection) -> None:
+    """Bring a ledger from any earlier release up to SCHEMA_VERSION."""
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    # v0.4.0-v0.4.2 wrote no version (0). Their tables are a subset of v1, and
+    # CREATE ... IF NOT EXISTS fills in whatever is missing.
+    db.executescript(SCHEMA)
+    db.executescript(local_usage_sources.SCHEMA)
+    if version < SCHEMA_VERSION:
+        db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    # A newer build may have migrated further before the user rolled back.
+    # Its changes are additive, so keep working and never lower the version.
+
+
+def _is_corruption(exc: BaseException) -> bool:
+    # OperationalError covers "database is locked" and similar transient states;
+    # those must never cause the file to be set aside.
+    return isinstance(exc, sqlite3.DatabaseError) and not isinstance(exc, sqlite3.OperationalError)
+
+
+def quarantine(database: Path) -> Path | None:
+    """Move an unreadable ledger aside so the next scan rebuilds it from the logs."""
+    if not database.exists():
+        return None
+    stamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+    target = database.with_name(f"{database.name}.corrupt-{stamp}")
+    database.replace(target)
+    for suffix in ("-journal", "-wal", "-shm"):
+        database.with_name(database.name + suffix).unlink(missing_ok=True)
+    # Keep only the two most recent copies for diagnosis.
+    for old in sorted(database.parent.glob(f"{database.name}.corrupt-*"))[:-2]:
+        old.unlink(missing_ok=True)
+    return target
+
+
 @dataclass(frozen=True)
 class UsageRow:
     minute: int
@@ -366,16 +407,30 @@ class TokenLedger:
         self.database = Path(database)
         self.grok_sessions = local_usage_sources.grok_root() if collectors is None else grok_sessions
         self.collectors = local_collectors() if collectors is None else tuple(collectors)
+        self._checked = False
 
     def scan(self, byte_budget: int = SCAN_BYTES, *, cancelled=lambda: False) -> ScanResult:
         if cancelled():
             return ScanResult(False, (), (), 0, 0)
         self.database.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            return self._scan(byte_budget, cancelled)
+        except sqlite3.DatabaseError as exc:
+            if not _is_corruption(exc):
+                raise
+            quarantine(self.database)
+            return self._scan(byte_budget, cancelled)
+
+    def _scan(self, byte_budget: int, cancelled) -> ScanResult:
         paused, errors = [], []
         pending, bad, inferred = False, 0, 0
         with closing(sqlite3.connect(self.database)) as db, db:
-            db.executescript(SCHEMA)
-            db.executescript(local_usage_sources.SCHEMA)
+            if not self._checked:
+                check = db.execute("PRAGMA quick_check").fetchone()
+                if not check or check[0] != "ok":
+                    raise sqlite3.DatabaseError("database disk image is malformed")
+                self._checked = True
+            _migrate(db)
             db.execute("BEGIN IMMEDIATE")
             if self.grok_sessions is not None and not cancelled():
                 pending, bad, failed = local_usage_sources.scan_grok(db, self.grok_sessions, byte_budget, cancelled)
@@ -436,7 +491,8 @@ class TokenLedger:
             start = -2**63 if start_minute is None else start_minute
             rows = []
             if "usage" in tables:
-                rows.extend(UsageRow(*row) for row in db.execute("SELECT * FROM usage WHERE minute >= ?", (start,)))
+                rows.extend(UsageRow(*row) for row in db.execute(
+                    f"SELECT {USAGE_COLUMNS} FROM usage WHERE minute >= ?", (start,)))
             if "local_turns" in tables:
                 rows.extend(UsageRow(*row) for row in db.execute(
                     """SELECT minute, source, model, project, input, cache_write, cache_read,

@@ -837,7 +837,7 @@ def claim_singleton() -> bool:
     if LOCK_FILE.exists():
         try:
             old = int(LOCK_FILE.read_text(encoding="utf-8").strip() or "0")
-        except ValueError:
+        except (OSError, ValueError):
             old = 0
         if old and old != os.getpid() and pid_running(old):
             RAISE_FILE.write_text("1", encoding="utf-8")
@@ -851,7 +851,9 @@ def load_state() -> dict:
     if STATE_FILE.exists():
         try:
             loaded = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
+            # ValueError also covers UnicodeDecodeError from a half-written or
+            # binary file; a broken settings file must never stop the pet starting.
             loaded = {}
         if isinstance(loaded, dict):
             raw = loaded
@@ -1076,7 +1078,7 @@ def install_hook() -> Path:
     if HOOK_FILE.exists():
         try:
             existing = json.loads(HOOK_FILE.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             raise RuntimeError("Grok hook 配置无法读取，未作修改") from exc
         if not _is_our_grok_hook_payload(existing, command):
             raise RuntimeError("Grok hook 路径已被其他配置使用，未作修改")
@@ -1121,7 +1123,7 @@ def uninstall_hook() -> None:
         return
     try:
         payload = json.loads(HOOK_FILE.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         raise RuntimeError("Grok hook 配置无法读取，未作修改") from exc
     if not _is_our_grok_hook_payload(payload):
         raise RuntimeError("Grok hook 不属于本程序，未作修改")
@@ -1174,7 +1176,7 @@ def grok_autostart_on() -> bool:
         return False
     try:
         return _is_our_grok_hook_payload(json.loads(HOOK_FILE.read_text(encoding="utf-8")))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return False
 
 

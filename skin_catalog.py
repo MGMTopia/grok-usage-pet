@@ -93,7 +93,7 @@ class SkinCatalog:
     def read_json(path: Path) -> dict:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             return {}
         return data if isinstance(data, dict) else {}
 

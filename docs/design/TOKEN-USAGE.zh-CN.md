@@ -119,6 +119,8 @@ class Collector(Protocol):
 
 位置：`%LOCALAPPDATA%\GrokUsagePet\token_ledger.sqlite`（与现有数据目录一致，跟随 `fetch_usage.app_data_name()` 的跨平台规则）。
 
+版本与升级（2026-12-11 起）：数据库用 `PRAGMA user_version` 记录结构版本，当前为 1（v0.4.0–v0.4.2 未写版本，视为 0，打开时自动升级）。结构只能“只增不改”：新增表或索引并配套迁移，不改名、不删除、也不给已有表加列，因为更新失败回滚后的旧版本仍会读取这些表；版本号只升不降。文件无法读取时移到 `token_ledger.sqlite.corrupt-<时间>`（保留最近两份），并从命令行日志重新扫描重建；数据库被占用不算损坏。规则见 [DEVELOPMENT.md](../DEVELOPMENT.md#upgrade-safety)，由 `tests/test_upgrade_safety.py` 守护。
+
 ```sql
 -- 每个会话文件的读取进度
 CREATE TABLE cursor (
