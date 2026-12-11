@@ -214,9 +214,12 @@ def _control(canvas, skin, box, label, *, selected=False, hovered=False, pressed
     colors = skin.colors
     ink = "accent_text" if selected else "text_muted_inner" if disabled else "text_inner"
     fill = "accent_inner" if selected else "surface_inner"
-    outline = "text_strong_inner" if focus else "accent_inner" if hovered or pressed else "surface_inner"
-    canvas.create_rectangle(*box, fill=colors[fill], outline=colors[outline], width=2 if focus or pressed else 1)
+    outline = "accent_inner" if hovered or pressed else fill
+    canvas.create_rectangle(*box, fill=colors[fill], outline=colors[outline], width=2 if pressed else 1)
     x0, y0, x1, y1 = box
+    if focus:
+        ring = "accent_text" if selected else "text_strong_inner"
+        canvas.create_rectangle(x0 + 3, y0 + 3, x1 - 3, y1 - 3, outline=colors[ring], width=2)
     canvas.create_text((x0 + x1) / 2, (y0 + y1) / 2 + int(pressed), text=label,
                        font=skin.font("body"), fill=colors[ink])
 

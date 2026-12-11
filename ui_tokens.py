@@ -8,6 +8,8 @@ from dataclasses import dataclass
 SPACE = (4, 8, 12, 16, 24)
 TYPE_SIZE = {"small": 10, "body": 11, "title": 14, "number": 22}
 CLICK_SIZE = 24
+PANEL_MIN_WIDTH = 292
+PANEL_WIDTH = 320
 TOOLTIP_MS = 400
 SOURCE_NAMES = {"claude_code": "Claude Code", "codex": "Codex", "grok_build": "Grok Build", "cursor_ide": "Cursor"}
 

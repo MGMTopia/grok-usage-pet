@@ -2267,8 +2267,7 @@ class UsagePet:
             rows = self.visible_rows()
             tab_h = clock_module.PANEL_TAB_H if tabs else 0
             bubble_h = ui["bubble_top"] + tab_h + len(rows) * ui["row_h"] + extra
-        win_w = max(320, ui["bubble_w"]) if panel == "usage" else ui["bubble_w"]
-        return win_w, bubble_h + SPRITE_H, bubble_h
+        return max(ui_tokens.PANEL_WIDTH, ui["bubble_w"]), bubble_h + SPRITE_H, bubble_h
 
     def _clamp_pos(self, x: int, y: int, w: int, h: int) -> tuple[int, int]:
         area = window_geometry.work_area(self.root, x + w // 2, y + h // 2)
@@ -2341,9 +2340,11 @@ class UsagePet:
             anchor = ((initial_pos[0] + SPRITE_W // 2, initial_pos[1] + SPRITE_H // 2) if initial_pos
                       else (old_cx, old_y + self._sprite_y + SPRITE_H // 2))
             area = window_geometry.work_area(self.root, *anchor)
-            if win_w > area.width or sprite_y + 52 > area.height:
+            if area.width < ui_tokens.PANEL_MIN_WIDTH or sprite_y + 52 > area.height:
                 self._compact_display = True
                 win_w, win_h, sprite_y = SPRITE_W, SPRITE_H, 0
+            else:
+                win_w = min(win_w, area.width)
         if (not initial and not self._compact_display and
                 (win_w, win_h, sprite_y) == (self._win_w, self._win_h, self._sprite_y)):
             return
@@ -2592,6 +2593,16 @@ class UsagePet:
             self._hover = target
             self._hover_since = time.monotonic()
             self.draw()
+            if self._is_tooltip_target(target):
+                self.root.after(ui_tokens.TOOLTIP_MS, self._redraw_hover_tip, self._hover_since)
+
+    def _redraw_hover_tip(self, started: float) -> None:
+        if not self._closing and self._hover_since == started and self._is_tooltip_target(self._hover):
+            self.draw()
+
+    @staticmethod
+    def _is_tooltip_target(key: str | None) -> bool:
+        return key in BUBBLE_ROWS or bool(key and key.startswith(("tmr_", "tab:", "usage:")))
 
     def on_leave(self, event) -> None:
         if self._pointer_over_content():
@@ -3063,7 +3074,8 @@ class UsagePet:
         else:
             mark_label = self._theme_decoration_mark(titlebar, ui, bg=bubble, cursor="fleur")
             mark_label.pack(side="left", padx=(6, 0), pady=2)
-        settings_skin = ui_tokens.theme(ui) if portrait is not None else None
+        chrome_skin = ui_tokens.theme(ui)
+        settings_skin = chrome_skin if portrait is not None else None
         title_font = settings_skin.font("title") if settings_skin is not None else ui["font_title"]
         title_ink = settings_skin.colors["text_strong"] if settings_skin is not None else title_fg
         title_label = tk.Label(titlebar, text=title, bg=bubble, fg=title_ink, font=title_font, anchor="w", padx=8, pady=8, cursor="fleur")
@@ -3073,14 +3085,14 @@ class UsagePet:
             text="×",
             command=lambda: getattr(win, "_theme_close_action", win.destroy)(),
             bg=bubble,
-            fg=ui["settings_muted"],
-            activebackground=accent,
-            activeforeground=mark_fg,
+            fg=chrome_skin.colors["text_muted"],
+            activebackground=chrome_skin.colors["surface_inner"],
+            activeforeground=chrome_skin.colors["text_strong_inner"],
             font=settings_skin.font("title") if settings_skin is not None else (ui["font_title"][0], 13, "bold"),
             relief="flat",
             bd=0,
-            highlightthickness=2 if portrait is not None else 0,
-            highlightcolor=accent,
+            highlightthickness=2,
+            highlightcolor=chrome_skin.colors["text_strong"],
             highlightbackground=bubble,
             takefocus=True,
             padx=12,
@@ -4481,8 +4493,7 @@ class UsagePet:
             self._draw_bubble()
         if getattr(self, "_usage_budget_notice", None):
             self._draw_usage_budget_notice()
-        if self.bars_visible() and (self._keyboard_tip or self._hover in BUBBLE_ROWS
-                                    or str(self._hover or "").startswith(("tmr_", "tab:", "usage:"))):
+        if self.bars_visible() and (self._keyboard_tip or self._is_tooltip_target(self._hover)):
             self._draw_reset_tip()
 
     def _pools(self) -> dict:
@@ -4707,7 +4718,10 @@ class UsagePet:
         return lines or [text]
 
     def _reset_lines(self) -> list[str]:
-        hover = self._keyboard_tip or self._hover
+        keyboard = self._keyboard_tip
+        hover = keyboard or self._hover
+        if keyboard is None and not ui_kit.tooltip_ready(time.monotonic() - self._hover_since):
+            return []
         english = getattr(self, "language", "zh-CN") == "en"
         if hover == "tab:quota":
             return ["Quota panel", "View remaining AI tool allowances"] if english else ["额度板块", "查看 AI 工具剩余额度"]
@@ -4717,7 +4731,7 @@ class UsagePet:
             return ["Local token usage"] if english else ["本地 Token 用量"]
         if str(hover or "").startswith("usage:"):
             view = self._usage_view
-            if view is None or not ui_kit.tooltip_ready(time.monotonic() - self._hover_since):
+            if view is None:
                 return []
             fmt = usage_stats.format_tokens
             if hover.startswith("usage:day:"):
