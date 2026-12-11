@@ -50,7 +50,9 @@ class UsagePricingTests(unittest.TestCase):
         })
         overview = tuple(spend_overview("zh-CN", 123456, None, view.source_estimates, estimate_today=True))
         self.assertEqual(overview[1:], (("claude_code", "今日 API 估算", 220_500_000_000),
-                                        ("grok_build", "终端历史累计", 123456)))
+                                        ("grok_build", "今日终端花费", 123456)))
+        empty = tuple(spend_overview("zh-CN", None, 999000, {"grok_build": (222222, ())}, estimate_today=True))
+        self.assertEqual(empty[-1], ("grok_build", "今日终端暂无金额", None))
 
     def test_both_csv_paths_match_and_leave_unknown_amount_blank(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -18,6 +18,7 @@ import threading
 import time
 import tkinter as tk
 import webbrowser
+from dataclasses import replace
 from pathlib import Path
 from tkinter import Menu, filedialog, messagebox, simpledialog
 from tkinter import font as tkfont
@@ -4111,7 +4112,10 @@ class UsagePet:
                                           filetypes=[("CSV", "*.csv")])
         if not path:
             return
-        if not self._usage.request_cursor_import(Path(path)):
+        day_start, hide_projects, skin, lang, cursor_capture, estimate = self._report_options()
+        if not self._usage.request_cursor_import(Path(path), day_start, hide_projects, self._usage_theme(style()),
+                                                 lang, app_icon_paths(skin)[1], cursor_capture=cursor_capture,
+                                                 estimate=estimate):
             self._toast(tr(lang, "usage.cursor_import_busy", "本地用量正在刷新，请稍后重试。"))
             return
         if not self.usage_state["enabled"]:
@@ -4260,11 +4264,26 @@ class UsagePet:
                 break
             if job == "cursor-import":
                 if not self._usage_clearing:
-                    key, message = ("usage.cursor_imported", "Cursor 用量已导入。") if result.ok else (
-                        "usage.cursor_import_failed", "无法导入，请选择 Cursor 用量页导出的 CSV。")
-                    self._toast(tr(self.language, key, message))
-                    if result.ok:
+                    if not result.ok or result.snapshot is None:
+                        message = tr(self.language, "usage.cursor_import_failed", "无法导入，请选择 Cursor 用量页导出的 CSV。")
+                    else:
+                        ticks, priced, missing = result.snapshot["cursor_summary"]
+                        if self._usage_view is not None:
+                            self._usage_view = replace(self._usage_view, cursor_summary=(ticks, priced, missing))
+                        if priced:
+                            message = tr(self.language, "usage.cursor_import_amount",
+                                         "CSV 已导入 {total} 条，{priced} 条有美元金额，共 {amount}。",
+                                         total=f"{priced + missing:,}", priced=f"{priced:,}",
+                                         amount=local_usage_sources.format_cost(ticks, compact=True))
+                        else:
+                            message = tr(self.language, "usage.cursor_import_no_amount",
+                                         "CSV 已导入 {total} 条，文件中没有美元金额。", total=f"{missing:,}")
+                        if result.snapshot.get("report"):
+                            message += "\n" + tr(self.language, "usage.cursor_import_report_ready", "报表已更新。已打开的页面刷新后可见。")
+                        else:
+                            message += "\n" + tr(self.language, "usage.cursor_import_report_retry", "重新打开报表可生成最新结果。")
                         self._refresh_usage()
+                    self._toast(message)
                 continue
             if job == "csv":
                 if not self._usage_clearing:
@@ -4289,6 +4308,9 @@ class UsagePet:
                 self._collect_usage_budget(self._usage_view)
                 if self._usage_view.scan.pending:
                     self._usage_due = time.monotonic() + 0.1
+        if self._usage_view is not None and self._usage_view.days[-1][0].isoformat() != self._usage_budget_day():
+            self._usage_view = None
+            self._usage_due = 0.0
         if self._usage_clearing and not self._usage.busy:
             try:
                 self._usage.clear()
@@ -4624,43 +4646,45 @@ class UsagePet:
                         visible -= 1
                         c.itemconfigure(item, text=caption[:visible].rstrip() + "…")
 
-        terminal, missing, desktop = view.spend if view is not None else (None, 0, 0)
-        csv_cost = view.cursor_cost if view else None
-        csv_imported = view.cursor_imported if view else False
-        terminal_label = tr(lang, "usage.grok_terminal", "终端")
+        today_view = view if view is not None and view.days[-1][0].isoformat() == day else None
+        terminal, missing, desktop = today_view.today_spend if today_view is not None else (None, 0, 0)
+        _, csv_priced, csv_unpriced = view.cursor_summary if view is not None else (None, 0, 0)
         key = "usage:grok_details"
         header_y = 76 if compact_details else 148
         bounds = (left, y + header_y, right, y + header_y + ui_tokens.CLICK_SIZE)
-        ui_kit.panel_disclosure(c, skin, bounds, tr(lang, "usage.spend_details", "花费与来源"), expanded=expanded,
+        ui_kit.panel_disclosure(c, skin, bounds, tr(lang, "usage.spend_today", "今日花费"), expanded=expanded,
                                hovered=self._hover == key, pressed=getattr(self, "_press_hit", None) == key,
                                focus=self._panel_focus == key)
         self._panel_hits.append((key, *bounds))
         self._panel_hits.extend(footer_hits)
-        estimates = view.source_estimates if view is not None and show_estimate else {}
+        if csv_priced or csv_unpriced:
+            csv_hint = (tr(lang, "usage.grok_csv_ready", "旧 CSV 已导入") if csv_priced
+                        else tr(lang, "usage.grok_csv_no_amount", "旧 CSV 无美元金额"))
+            detail(header_y + 5, "", csv_hint)
+        estimates = today_view.source_estimates if today_view is not None and show_estimate else {}
         cost = local_usage_sources.format_cost
-        overview = local_usage_sources.spend_overview(lang, terminal, csv_cost, estimates, estimate_today=True)
+        overview = local_usage_sources.spend_overview(lang, terminal, None, estimates, estimate_today=True)
         for index, (source, status, ticks) in enumerate(overview):
             detail(header_y + 27 + 17 * index, f"{ui_tokens.SOURCE_NAMES[source]} · {status}", cost(ticks, compact=True))
         if expanded:
             c.create_line(left, y + header_y + 76, right, y + header_y + 76, fill=colors["track"])
+            terminal_label = tr(lang, "usage.grok_terminal", "终端")
             if missing:
                 terminal_label += " · " + tr(lang, "usage.grok_spend_partial", "{count} 轮无金额", count=missing)
+            else:
+                terminal_label += " · " + tr(lang, "usage.grok_history_in_report", "在报表查看历史")
             if desktop:
                 desktop_status = tr(lang, "usage.grok_desktop_turns", "{count} 轮，仅 Token", count=desktop)
             elif self.usage_state.get("cursor_capture"):
-                desktop_status = tr(lang, "usage.grok_desktop_wait", "暂无记录")
+                desktop_status = tr(lang, "usage.grok_desktop_wait_today", "今日暂无记录")
             else:
                 desktop_status = tr(lang, "usage.grok_desktop_off", "采集未开启")
             desktop_label = tr(lang, "usage.grok_desktop", "桌面（原 Cursor）")
-            csv_label = tr(lang, "usage.grok_legacy_csv", "旧 Cursor CSV")
-            if csv_cost is None:
-                csv_label = (tr(lang, "usage.grok_csv_empty", "旧 Cursor CSV · 文件中无金额") if csv_imported
-                             else tr(lang, "usage.grok_csv_unimported", "旧 Cursor CSV · 尚未导入"))
-            detail(header_y + 80, f"{desktop_label} · {desktop_status}")
-            detail(header_y + 97, terminal_label, cost(terminal, compact=True))
-            detail(header_y + 114, csv_label, cost(csv_cost, compact=True) if csv_imported else "")
-            if terminal is not None and csv_cost is not None:
-                detail(header_y + 131, tr(lang, "usage.grok_spend_separate", "金额可能重叠，按来源显示"))
+            csv_label = (tr(lang, "usage.grok_csv_in_report", "旧 Cursor CSV · 已导入 {total} 条", total=f"{csv_priced + csv_unpriced:,}")
+                         if csv_priced or csv_unpriced else tr(lang, "usage.grok_csv_unimported", "旧 Cursor CSV · 尚未导入"))
+            detail(header_y + 80, terminal_label)
+            detail(header_y + 97, f"{desktop_label} · {desktop_status}")
+            detail(header_y + 114, csv_label)
         if view is None or not view.has_data:
             ui_kit.empty_state(c, skin, left, y + 16, right - left, notice)
             return

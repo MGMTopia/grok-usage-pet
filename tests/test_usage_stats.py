@@ -8,8 +8,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import info_modules
+import pet
 from pet_settings import normalize_state
 from token_ledger import ScanResult, UsageRow
+from ui_tokens import theme
 from usage_stats import REPORT, UsageStatsModule, format_tokens, summarize
 
 
@@ -34,6 +36,39 @@ class UsageStatsTests(unittest.TestCase):
     def test_formatting_uses_three_significant_digits(self):
         self.assertEqual([format_tokens(n) for n in (9, 999, 1_280_000, 960_000, 999_999, 1_005)],
                          ["9", "999", "1.28M", "960k", "1M", "1k"])
+
+    def test_grok_spend_uses_the_same_local_day_as_tokens(self):
+        zone = timezone(timedelta(hours=5, minutes=30))
+        cutoff = datetime(2026, 12, 1, 22, 30, tzinfo=UTC)
+        minute = int(cutoff.timestamp() // 60)
+        rows = (UsageRow(minute - 1, "grok_build", "grok", "", 1, 0, 0, 2, 0, 1, 800),
+                UsageRow(minute, "grok_build", "grok", "", 1, 0, 0, 2, 0, 1, 0),
+                UsageRow(minute + 1, "grok_build", "grok", "", 1, 0, 0, 2, 0, 1),
+                UsageRow(minute + 1, "cursor_ide", "grok", "", 1, 0, 0, 2, 0, 1))
+        scan = ScanResult(False, (), (), 0, 0)
+        view = summarize(rows, rows[0].minute, scan, 4, now=cutoff + timedelta(minutes=2), zone=zone)
+        self.assertEqual(view.today_spend, (0, 1, 1))
+        self.assertEqual(view.today, 9)
+        tomorrow = summarize(rows, rows[0].minute, scan, 4, now=cutoff + timedelta(days=1), zone=zone)
+        self.assertEqual(tomorrow.today_spend, (None, 0, 0))
+
+    def test_import_reports_included_rows_and_refreshes_the_saved_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "usage.csv"
+            source.write_text("Date,Kind,Cost\n2026-09-02T12:00:00Z,Included,Included\n", encoding="utf-8")
+            module = UsageStatsModule(root, ())
+            report = root / REPORT
+            report.parent.mkdir()
+            report.write_text("old report", encoding="utf-8")
+            self.assertTrue(module.request_cursor_import(source, 0, True, theme(pet.style()), "en", None))
+            job, result = module.results.get(timeout=5)
+            self.assertEqual(job, "cursor-import")
+            self.assertTrue(result.ok)
+            self.assertEqual(result.snapshot, {"cursor_summary": (None, 0, 1), "report": report})
+            generated = report.read_text(encoding="utf-8")
+            self.assertIn('id="cursor-import-summary">Legacy Cursor CSV · 1 rows', generated)
+            self.assertIn("No USD amounts", generated)
 
     def test_settings_preserve_explicit_disable_and_old_layout(self):
         old = normalize_state({"x": 15})

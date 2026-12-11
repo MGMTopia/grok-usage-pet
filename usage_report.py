@@ -10,6 +10,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 
+from cursor_spend import summarize_spend
 from local_usage_sources import format_cost, spend_overview, usage_group
 from localization import normalize_language, tr
 from snapshot_store import write_text_atomic
@@ -360,6 +361,7 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 
     cursor_cost = None
     cursor_status = esc("grok_csv_missing", "尚未导入")
+    cursor_receipt = ""
     terminal_name = esc("grok_terminal", "终端")
     csv_name = esc("grok_legacy_csv", "旧 Cursor CSV")
     daily_history = []
@@ -367,10 +369,14 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
         daily_history.append(f'<h3>{terminal_name}</h3>{daily_table(cost_days, "grok-cost-days", esc("date", "日期"))}')
     if cursor_spend:
         csv_dates = [(day, ticks, priced, missing) for day, (ticks, priced, missing) in cursor_spend]
-        csv_priced = sum(priced for _, _, priced, _ in csv_dates)
-        cursor_cost = sum(ticks for _, ticks, _, _ in csv_dates) if csv_priced else None
-        cursor_status = esc("grok_turn_counts", "{priced} 轮有金额 · {missing} 轮缺金额",
-                            priced=csv_priced, missing=sum(missing for _, _, _, missing in csv_dates))
+        cursor_cost, csv_priced, csv_unpriced = summarize_spend(cursor_spend)
+        cursor_status = (esc("grok_turn_counts", "{priced} 轮有金额 · {missing} 轮缺金额", priced=f"{csv_priced:,}",
+                             missing=f"{csv_unpriced:,}") if csv_priced else esc("grok_csv_saved", "已导入"))
+        csv_amounts = (label("grok_turn_counts", "{priced} 轮有金额 · {missing} 轮缺金额", priced=f"{csv_priced:,}",
+                             missing=f"{csv_unpriced:,}") if csv_priced else label("grok_csv_no_amount", "无美元金额"))
+        cursor_receipt = f'''<p id="cursor-import-summary">{esc("grok_csv_receipt",
+            "旧 Cursor CSV · {total} 条 · {start} 至 {end}（UTC） · {amount}", total=f"{csv_priced + csv_unpriced:,}",
+            start=cursor_spend[0][0], end=cursor_spend[-1][0], amount=csv_amounts)}</p>'''
         daily_history.append(f'<h3>{csv_name}</h3>{daily_table(csv_dates, "cursor-cost-days", esc("date_utc", "日期（UTC）"))}')
     spend_note = ""
     if priced_count and cursor_cost is not None:
@@ -451,6 +457,7 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 <h2>{html.escape(tr(language, "usage.spend_details", "花费与来源"))}</h2>
 <table><thead><tr><th scope="col">{esc("source", "工具")}</th><th scope="col">{esc("spend_basis", "金额口径")}</th>
 <th scope="col">USD</th></tr></thead><tbody id="spend-overview">{spend_rows}</tbody></table>
+{cursor_receipt}
 <details id="grok-source-details">
 <summary>{esc("grok_details", "Grok Build 明细")}</summary>
 <dl class="spend-sources">

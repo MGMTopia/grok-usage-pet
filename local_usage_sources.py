@@ -49,7 +49,12 @@ def spend_overview(language, terminal, csv_cost, estimates, *, estimate_today: b
     """Use the same source and amount order in the desktop panel and report."""
     for source in ("codex", "claude_code", "grok_build"):
         ticks, unpriced = estimates.get(source, (None, ()))
-        if source == "grok_build" and terminal is not None and csv_cost is not None:
+        if source == "grok_build" and estimate_today:
+            if terminal is None:
+                key, caption, ticks = "spend_terminal_empty_today", "今日终端暂无金额", None
+            else:
+                key, caption, ticks = "spend_terminal_today", "今日终端花费", terminal
+        elif source == "grok_build" and terminal is not None and csv_cost is not None:
             key, caption, ticks = "spend_split", "按来源列出", None
         elif source == "grok_build" and terminal is not None:
             key, caption, ticks = "spend_recorded", "终端历史累计", terminal
