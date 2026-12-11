@@ -20,7 +20,7 @@ def _alarm_hand(c, cx: float, cy: float, length: float, angle: float, color: str
 def _draw_alarm_clock(c, cx: float, cy: float, radius: float, ui: dict, view: dict, tick: int) -> None:
     shake = math.sin(tick / 1.6) * 6.0 if view.get("timer_ringing") else 0.0
     cx += shake
-    style_key = ui.get("decoration") or "none"
+    style_key = ui.get("clock_style") or ui.get("decoration") or "plain"
     accent = ui["accent"]
     outline = ui["bubble_outline"]
     face = ui.get("inner") or ui["bubble_fill"]
@@ -105,6 +105,12 @@ def _draw_alarm_clock(c, cx: float, cy: float, radius: float, ui: dict, view: di
         _alarm_hand(c, cx, cy, radius * 0.72, second_deg, face_accent, 1)
         c.create_oval(cx - 3.5, cy - 3.5, cx + 3.5, cy + 3.5, fill=face_accent, outline="")
         return
+    if style_key == "crt":
+        _draw_crt_clock(c, cx, cy, radius, ui, view, tick, hour_deg, minute_deg, second_deg)
+        return
+    if style_key == "paw":
+        _draw_paw_clock(c, cx, cy, radius, ui, view, hour_deg, minute_deg, second_deg)
+        return
     c.create_oval(cx - radius, cy - radius, cx + radius, cy + radius, fill=face, outline=outline, width=2)
     c.create_rectangle(cx - 14, cy - radius - 8, cx - 4, cy - radius + 2, fill=outline, outline="")
     c.create_rectangle(cx + 4, cy - radius - 8, cx + 14, cy - radius + 2, fill=outline, outline="")
@@ -112,6 +118,94 @@ def _draw_alarm_clock(c, cx: float, cy: float, radius: float, ui: dict, view: di
     _alarm_hand(c, cx, cy, radius * 0.5, minute_deg, accent, 2)
     _alarm_hand(c, cx, cy, radius * 0.7, second_deg, pct, 1)
     c.create_oval(cx - 2, cy - 2, cx + 2, cy + 2, fill=accent, outline="")
+
+def _countdown_arc(c, cx: float, cy: float, r: float, view: dict, color: str) -> None:
+    if view.get("timer_mode") != "countdown":
+        return
+    extent = max(8.0, min(359.0, 360.0 * float(view.get("progress") or 0)))
+    c.create_arc(cx - r, cy - r, cx + r, cy + r, start=90, extent=-extent, style=tk.ARC, outline=color, width=3)
+
+
+def _draw_crt_clock(c, cx, cy, radius, ui, view, tick, hour_deg, minute_deg, second_deg) -> None:
+    """An old terminal monitor, like the one on CRT Crab's back, with a phosphor dial."""
+    ringing = bool(view.get("timer_ringing"))
+    shell = ui.get("bubble_shadow") or ui["bubble_outline"]
+    ink = ui.get("pct") or ui["label"]
+    screen = ui.get("tip_fill") or "#213C32"
+    phosphor = ui.get("tip_outline") or ui["accent"]
+    glow = ui.get("tip_title") or phosphor
+    low = ui.get("bar_low") or ui["accent"]
+    if ringing and tick % 2:
+        screen = _mix(screen, low, 0.45)
+    w, h = radius + 4, radius - 6
+    c.create_rectangle(cx - 6, cy + h, cx + 6, cy + h + 3, fill=shell, outline=ink)
+    c.create_rectangle(cx - 12, cy + h + 3, cx + 12, cy + h + 5, fill=ink, outline="")
+    c.create_rectangle(cx - w, cy - h - 2, cx + w, cy + h, fill=shell, outline=ink, width=2)
+    c.create_rectangle(cx - w + 4, cy - h + 2, cx + w - 4, cy + h - 4, fill=screen, outline=ink)
+    for row in range(int(cy - h + 5), int(cy + h - 5), 4):
+        c.create_line(cx - w + 6, row, cx + w - 6, row, fill=_mix(screen, phosphor, 0.18))
+    r = h - 6
+    for deg in range(0, 360, 90):
+        rad = math.radians(deg - 90)
+        c.create_rectangle(cx + r * math.cos(rad) - 1, cy - 1 + r * math.sin(rad) - 1,
+                           cx + r * math.cos(rad) + 1, cy - 1 + r * math.sin(rad) + 1,
+                           fill=phosphor, outline="")
+    cy -= 1
+    _countdown_arc(c, cx, cy, r + 1, view, low if ringing else phosphor)
+    _alarm_hand(c, cx, cy, r * 0.6, hour_deg, glow, 3)
+    _alarm_hand(c, cx, cy, r * 0.85, minute_deg, phosphor, 2)
+    _alarm_hand(c, cx, cy, r * 0.95, second_deg, low, 1)
+    c.create_rectangle(cx - 2, cy - 2, cx + 2, cy + 2, fill=glow, outline="")
+    cy += 1
+    c.create_oval(cx + w - 8, cy + h - 3, cx + w - 5, cy + h, fill=low if ringing else phosphor, outline="")
+    coil_x = cx + w + 2
+    for i in range(3):
+        top = cy - 8 + i * 5
+        c.create_arc(coil_x - 3, top, coil_x + 3, top + 6, start=90, extent=-180, style=tk.ARC, outline=ink, width=2)
+
+
+def _draw_paw_clock(c, cx, cy, radius, ui, view, hour_deg, minute_deg, second_deg) -> None:
+    """A ragdoll-cat clock: dark-point ears, whiskers and two paws as feet."""
+    accent = ui["accent"]
+    outline = ui["bubble_outline"]
+    point = ui["label"]
+    face = ui.get("inner") or ui["bubble_fill"]
+    pink = "#E8B4A8"
+    if view.get("timer_ringing"):
+        accent = ui.get("bar_low") or accent
+    for sign in (-1, 1):
+        c.create_polygon(cx + sign * 6, cy - radius + 3, cx + sign * 21, cy - radius - 11, cx + sign * 22, cy - radius + 9,
+                         fill=point, outline=point)
+        c.create_polygon(cx + sign * 11, cy - radius + 4, cx + sign * 19, cy - radius - 5, cx + sign * 19, cy - radius + 6,
+                         fill=pink, outline="")
+    for sign in (-1, 1):
+        c.create_oval(cx + sign * 10 - 7, cy + radius - 4, cx + sign * 10 + 7, cy + radius + 6, fill=face, outline=outline, width=2)
+    c.create_oval(cx - radius, cy - radius, cx + radius, cy + radius, fill=face, outline=outline, width=2)
+    for sign in (-1, 1):
+        for dy in (-2, 4):
+            c.create_line(cx + sign * (radius - 3), cy + dy, cx + sign * (radius + 9), cy + dy * 1.5,
+                          fill=point, width=1)
+    for deg in (0, 90, 180, 270):
+        rad = math.radians(deg - 90)
+        c.create_oval(cx + (radius - 7) * math.cos(rad) - 2, cy + (radius - 7) * math.sin(rad) - 2,
+                      cx + (radius - 7) * math.cos(rad) + 2, cy + (radius - 7) * math.sin(rad) + 2,
+                      fill=outline, outline="")
+    pad_y = cy + radius * 0.5
+    c.create_oval(cx - 4, pad_y - 2, cx + 4, pad_y + 3, fill=pink, outline="")
+    for dx in (-5, 0, 5):
+        c.create_oval(cx + dx - 1.5, pad_y - 6, cx + dx + 1.5, pad_y - 3, fill=pink, outline="")
+    _countdown_arc(c, cx, cy, radius - 6, view, accent)
+    _alarm_hand(c, cx, cy, radius * 0.42, hour_deg, point, 3)
+    _alarm_hand(c, cx, cy, radius * 0.62, minute_deg, accent, 2)
+    _alarm_hand(c, cx, cy, radius * 0.72, second_deg, accent, 1)
+    c.create_oval(cx - 3, cy - 3, cx + 3, cy + 3, fill=accent, outline="")
+
+
+def _mix(a: str, b: str, weight: float) -> str:
+    pa = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
+    pb = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * weight):02x}" for x, y in zip(pa, pb))
+
 
 def draw(canvas, skin, bounds, ui, view, *, tick, language, hover, pressed, focus, round_rect):
     x0, x1, y = bounds

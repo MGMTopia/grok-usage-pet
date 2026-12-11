@@ -12,6 +12,7 @@
     "barStyle": "rounded",
     "tipStyle": "rounded",
     "decoration": "circuit",
+    "clockStyle": "circuit",
     "bubbleDecoration": "pcb"
   },
   "atlas": {

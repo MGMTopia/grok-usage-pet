@@ -27,18 +27,18 @@ class UsageThemeTests(unittest.TestCase):
                     self.assertGreaterEqual(ui_tokens.contrast(colors[label], colors["surface"]), 3, label)
                 self.assertIn(f"--surface: {colors['surface']};", ui_tokens.css_variables(skin))
 
-    def test_megumi_uses_warm_white_type_on_berry_surfaces(self):
+    def test_megumi_inks_come_from_her_hair_and_cardigan(self):
         style = pet.resolve_theme(pet.load_skin_spec("megumi-kato")["theme"])
         skin = ui_tokens.theme(style)
         colors = skin.colors
-        for key in ("text", "text_strong", "data_text", "data_text_inner", "tip_text", "accent_text"):
-            self.assertEqual(colors[key].upper(), "#FFF7F2", key)
-        self.assertEqual(colors["surface"].upper(), "#4D2336")
-        self.assertGreaterEqual(ui_tokens.contrast(colors["text"], colors["surface"]), 12)
-        self.assertGreaterEqual(ui_tokens.contrast(colors["accent_text"], colors["accent_fill"]), 5.5)
-        self.assertGreaterEqual(ui_tokens.contrast(colors["warn"], colors["surface"]), 7)
-        self.assertNotEqual(colors["warn"], colors["danger"])
-        self.assertIn("--color-scheme: dark;", ui_tokens.css_variables(skin))
+        self.assertEqual(colors["surface"].upper(), "#FFF7F2")
+        self.assertEqual(colors["text"].upper(), "#703031")
+        self.assertEqual(colors["text_strong"].upper(), "#511820")
+        self.assertEqual(colors["text_muted"].upper(), "#74494F")
+        self.assertEqual(colors["accent"].upper(), "#CA2224")
+        self.assertGreaterEqual(ui_tokens.contrast(colors["text_strong"], colors["surface"]), 12)
+        self.assertGreaterEqual(ui_tokens.contrast(colors["accent_text"], colors["accent_fill"]), 4.5)
+        self.assertIn("--color-scheme: light;", ui_tokens.css_variables(skin))
 
     def test_tooltip_delay(self):
         self.assertFalse(ui_kit.tooltip_ready(0.399))

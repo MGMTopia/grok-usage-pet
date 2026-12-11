@@ -262,6 +262,7 @@ _THEME_ENUM_KEYS = {
     "tipStyle": ("tip_style", {"rounded", "square"}),
     "decoration": ("decoration", {"none", "bow", "circuit"}),
     "bubbleDecoration": ("bubble_decoration", {"none", "bow", "circuit", "paw", "beret", "pcb", "crt"}),
+    "clockStyle": ("clock_style", {"plain", "circuit", "bow", "crt", "paw"}),
 }
 _SESSION_LAYOUT_KEYS = SESSION_LAYOUT_KEYS
 _ACTIVE_STYLE: dict | None = None
@@ -549,6 +550,9 @@ def resolve_theme(theme: object) -> dict:
     bubble_mark = payload.get("bubbleDecoration")
     if not isinstance(bubble_mark, str) or bubble_mark not in _THEME_ENUM_KEYS["bubbleDecoration"][1]:
         resolved["bubble_decoration"] = resolved["decoration"]
+    clock = payload.get("clockStyle")
+    if not isinstance(clock, str) or clock not in _THEME_ENUM_KEYS["clockStyle"][1]:
+        resolved["clock_style"] = resolved["decoration"] if resolved["decoration"] in {"circuit", "bow"} else "plain"
     for json_key, style_key in _THEME_COLOR_KEYS.items():
         parsed = _parse_hex_color(payload.get(json_key))
         if parsed is not None:

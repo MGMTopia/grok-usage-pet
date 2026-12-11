@@ -96,5 +96,64 @@ class ClockModuleTests(unittest.TestCase):
         self.assertTrue(module.refresh().ok)
 
 
+class _RecordingCanvas:
+    """Collects every coordinate a clock drawing uses."""
+
+    def __init__(self) -> None:
+        self.points: list[tuple[float, float]] = []
+
+    def __getattr__(self, name):
+        if not name.startswith("create_"):
+            raise AttributeError(name)
+
+        def create(*coords, **_options):
+            flat = [float(v) for v in coords]
+            self.points.extend(zip(flat[0::2], flat[1::2]))
+            return len(self.points)
+
+        return create
+
+
+class AlarmClockStyleTests(unittest.TestCase):
+    def test_clock_style_follows_theme_and_legacy_decoration(self) -> None:
+        import pet
+
+        self.assertEqual(pet.resolve_theme({"preset": "tech"})["clock_style"], "circuit")
+        self.assertEqual(pet.resolve_theme({"preset": "soft"})["clock_style"], "bow")
+        self.assertEqual(pet.resolve_theme({"decoration": "none"})["clock_style"], "plain")
+        self.assertEqual(pet.resolve_theme({"decoration": "none", "clockStyle": "crt"})["clock_style"], "crt")
+        self.assertEqual(pet.resolve_theme({"decoration": "none", "clockStyle": "sundial"})["clock_style"], "plain")
+
+    def test_every_shipped_skin_has_its_own_clock(self) -> None:
+        import pet
+
+        styles = {}
+        for manifest in sorted(pet.SKINS_DIR.glob("*/pet.json")):
+            styles[manifest.parent.name] = pet.resolve_theme(pet.load_skin_spec(manifest.parent.name)["theme"])["clock_style"]
+        self.assertNotIn("plain", styles.values(), styles)
+        self.assertEqual(len(set(styles.values())), len(styles), styles)
+
+    def test_clock_drawings_stay_inside_the_dial_slot(self) -> None:
+        import clock_panel
+        import pet
+
+        cx, cy, radius = 100.0, 100.0, 24
+        for skin in ("original", "megumi-kato", "crt-crab", "chujiu"):
+            ui = pet.resolve_theme(pet.load_skin_spec(skin)["theme"])
+            for ringing in (False, True):
+                view = {"timer_mode": "countdown", "progress": 0.6, "timer_ringing": ringing,
+                        "hour_deg": 30, "minute_deg": 200, "second_deg": 300}
+                canvas = _RecordingCanvas()
+                clock_panel._draw_alarm_clock(canvas, cx, cy, radius, ui, view, tick=3)
+                xs = [x for x, _ in canvas.points]
+                ys = [y for _, y in canvas.points]
+                with self.subTest(skin=skin, ringing=ringing):
+                    self.assertTrue(canvas.points)
+                    # Status text starts 41 px right of the dial; mode buttons end 45 px above it.
+                    self.assertLessEqual(max(xs), cx + 6 + 34, skin)
+                    self.assertGreaterEqual(min(xs), cx - 6 - 35, skin)
+                    self.assertGreaterEqual(min(ys), cy - 44, skin)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,7 @@
     "tipStyle": "rounded",
     "decoration": "none",
     "bubbleDecoration": "paw",
+    "clockStyle": "paw",
     "bubbleFill": "#F7EBDD",
     "bubbleOutline": "#A77C60",
     "bubbleShadow": "#D6BFAA",

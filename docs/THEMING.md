@@ -25,8 +25,21 @@ Supported shape values are `rounded`/`classic` for `bubbleStyle`,
 `bubbleDecoration` controls the small emblem above the quota, clock, and usage panels.
 It accepts `none`, `bow`, `circuit`, `paw`, `beret`, `pcb`, or `crt`. When omitted or
 invalid, it follows `decoration` for backward compatibility. The main
-`decoration` token still controls clock styling and menu marks; changing the
+`decoration` token still controls menu marks; changing the
 quota emblem does not alter those surfaces.
+
+`clockStyle` selects the alarm clock drawn in the clock panel: `plain`,
+`circuit`, `bow`, `crt`, or `paw`. When omitted or invalid, `circuit` and
+`bow` decorations keep their matching clocks and every other skin uses
+`plain`. Every shipped skin sets its own clock; `plain` is the fallback for
+third-party skins.
+
+Pick interface colors from the character's own sprite rather than generic
+greys: the background from a large light area of the character (or a dark one
+for a dark character), text from its darkest outline or hair colour, muted text
+from a middle shade of the same hue, and `accent` from its signature saturated
+colour. Use white text only on a dark background. See the
+[UI design language](design/UI-LANGUAGE.zh-CN.md#311-从角色取色) for the full rule.
 Colors must use `#RRGGBB`; invalid presets, colors, or enum values safely fall
 back to the soft preset. `radius` is clamped to 0–28.
 
