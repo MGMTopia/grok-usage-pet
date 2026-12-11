@@ -33,8 +33,10 @@ back to the soft preset. `radius` is clamped to 0–28.
 Available color tokens include `bubbleFill`, `bubbleOutline`, `bubbleShadow`,
 `label`, `labelHot`, `barTrack`, `barOk`, `barMid`, `barLow`, `barLayerLight`,
 `barLayerDark`, `percentage`, `tipFill`, `tipOutline`, `tipTitle`, `tipText`,
-`spinner`, `accent`, `inner`, `muted`, and the
+`spinner`, `accent`, `accentFill`, `inner`, `muted`, and the
 `settingsBackground`/`settingsForeground`/`settingsMuted` family.
+
+Set `accentFill` to choose a separate background for selected controls and primary buttons. `accent` remains the color for focus outlines and other highlights.
 
 Themes change colors, radius, bar/tip shape, and the decorative mark. Every
 quota row shows the same content (name, period, remaining, reset on hover).

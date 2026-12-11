@@ -247,6 +247,7 @@ _THEME_COLOR_KEYS = {
     "tipText": "tip_text",
     "spinner": "spinner",
     "accent": "accent",
+    "accentFill": "accent_fill",
     "inner": "inner",
     "settingsBackground": "settings_bg",
     "settingsForeground": "settings_fg",
@@ -615,13 +616,14 @@ def bubble_decoration_ops(mark: str, ui: dict) -> list[dict]:
     if kind == "beret":
         ivory = "#FCF9FD"
         fold = "#EAE3EE"
-        underside = _blend_hex(ui["label"], ui["bubble_outline"], 0.45)
+        edge = ui.get("accent_fill", ui["label"])
+        underside = _blend_hex(edge, ui["bubble_outline"], 0.45)
         return [
             {
                 "op": "polygon",
                 "xy": (-18, 2, -8, -3, 9, -1, 19, 5, 13, 8, -8, 8),
                 "fill": underside,
-                "outline": ui["label"],
+                "outline": edge,
                 "width": 1,
                 "smooth": True,
             },
@@ -629,7 +631,7 @@ def bubble_decoration_ops(mark: str, ui: dict) -> list[dict]:
                 "op": "polygon",
                 "xy": (-23, 2, -24, -8, -15, -16, 2, -19, 18, -13, 22, -4, 17, 2, 6, -2, -8, -2, -18, 5),
                 "fill": ivory,
-                "outline": ui["label"],
+                "outline": edge,
                 "width": 2,
                 "smooth": True,
             },
@@ -2782,11 +2784,12 @@ class UsagePet:
             add(_t("menu.exit", "退出宠物"), self.quit, "danger")
             self._menu_items = items
             ui = style()
+            colors = ui_tokens.theme(ui).colors
             menu.configure(
-                bg=ui.get("inner", ui["settings_bg"]),
-                fg=ui["settings_text"],
-                activebackground=ui["accent"],
-                activeforeground="#10243A" if ui.get("decoration") == "circuit" else "#ffffff",
+                bg=colors["surface_inner"],
+                fg=colors["text_inner"],
+                activebackground=colors["accent_fill"],
+                activeforeground=colors["accent_text"],
                 font=ui["font_ui"],
                 bd=0,
                 relief="flat",
@@ -3076,7 +3079,8 @@ class UsagePet:
         titlebar = tk.Frame(border, bg=bubble, cursor="fleur")
         titlebar.pack(fill="x")
         if urgent:
-            mark_label = tk.Label(titlebar, text=mark, bg=accent, fg=mark_fg, font=(ui["font_title"][0], 12, "bold"), padx=10, pady=7, cursor="fleur")
+            mark_label = tk.Label(titlebar, text=mark, bg=accent, fg=ui_tokens.legible(mark_fg, accent),
+                                  font=(ui["font_title"][0], 12, "bold"), padx=10, pady=7, cursor="fleur")
             mark_label.pack(side="left", fill="y")
         elif portrait is not None:
             mark_label = tk.Label(titlebar, image=portrait, bg=bubble, bd=0, cursor="fleur")

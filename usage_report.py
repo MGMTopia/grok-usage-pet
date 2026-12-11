@@ -20,6 +20,7 @@ from usage_pricing import load_pricing, summarize_estimate
 
 _STYLE = """
 * { box-sizing: border-box }
+:root { color-scheme: var(--color-scheme) }
 body { margin: 0; font: 16px/1.5 var(--font-ui); color: var(--text-inner); background: var(--surface-inner) }
 main { max-width: 1090px; margin: auto; padding: var(--space-5) }
 header, section { background: var(--surface); color: var(--text); border: 1px solid var(--outline); border-radius: var(--radius);

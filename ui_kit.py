@@ -10,7 +10,7 @@ from ui_tokens import CLICK_SIZE, SPACE, TOOLTIP_MS
 
 def settings_button(parent, skin, text, command, *, primary=False, danger=False, **options):
     colors = skin.colors
-    fill = colors["accent_inner"] if primary else colors["surface_inner"]
+    fill = colors["accent_fill"] if primary else colors["surface_inner"]
     ink = colors["accent_text"] if primary else colors["danger_inner"] if danger else colors["text_inner"]
     edge = colors["danger_inner"] if danger else colors["outline"]
     button = tk.Button(
@@ -45,10 +45,10 @@ def settings_select(parent, skin, value, choices, command):
     surface, text = colors["surface_inner"], colors["text_inner"]
     style.configure(name, padding=(8, 6), foreground=text, fieldbackground=surface, background=surface,
                     bordercolor=colors["outline"], lightcolor=surface, darkcolor=surface, arrowcolor=text,
-                    selectbackground=colors["accent_inner"], selectforeground=colors["accent_text"])
+                    selectbackground=colors["accent_fill"], selectforeground=colors["accent_text"])
     style.map(name, bordercolor=[("focus", colors["accent_inner"])],
               fieldbackground=[("readonly", surface)], foreground=[("readonly", text)],
-              selectbackground=[("focus", colors["accent_inner"])], selectforeground=[("focus", colors["accent_text"])])
+              selectbackground=[("focus", colors["accent_fill"])], selectforeground=[("focus", colors["accent_text"])])
     values = [label for _, label in choices]
     control = ttk.Combobox(parent, values=values, style=name, font=skin.font("body"),
                            state="readonly", takefocus=True)
@@ -87,7 +87,7 @@ def settings_switch(parent, skin, text, var, command, *, round_rect):
     def paint():
         control.delete("all")
         on = bool(var.get())
-        fill = colors["accent_inner"] if on else colors["track"]
+        fill = colors["accent_fill"] if on else colors["track"]
         knob = colors["accent_text"] if on else colors["text_muted_inner"]
         x = 33 if on else 13
         if skin.rounded:
@@ -213,8 +213,8 @@ def bubble(canvas, skin, box, tail, round_rect):
 def _control(canvas, skin, box, label, *, selected=False, hovered=False, pressed=False, focus=False, disabled=False):
     colors = skin.colors
     ink = "accent_text" if selected else "text_muted_inner" if disabled else "text_inner"
-    fill = "accent_inner" if selected else "surface_inner"
-    outline = "accent_inner" if hovered or pressed else fill
+    fill = "accent_fill" if selected else "surface_inner"
+    outline = "accent_inner" if selected or hovered or pressed else fill
     canvas.create_rectangle(*box, fill=colors[fill], outline=colors[outline], width=2 if pressed else 1)
     x0, y0, x1, y1 = box
     if focus:

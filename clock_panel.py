@@ -64,6 +64,8 @@ def _draw_alarm_clock(c, cx: float, cy: float, radius: float, ui: dict, view: di
         c.create_oval(cx - 3, cy - 3, cx + 3, cy + 3, fill=accent, outline="")
         return
     if style_key == "bow":
+        face_accent = ui.get("accent_fill", accent)
+        hour_ink = ui.get("accent_fill", ui["label"])
         bell_y = cy - radius - 4
         for sign in (-1, 1):
             c.create_oval(
@@ -88,7 +90,7 @@ def _draw_alarm_clock(c, cx: float, cy: float, radius: float, ui: dict, view: di
                 cy + (radius - 8) * math.sin(rad) - 2,
                 cx + (radius - 8) * math.cos(rad) + 2,
                 cy + (radius - 8) * math.sin(rad) + 2,
-                fill=accent, outline="",
+                fill=face_accent, outline="",
             )
         c.create_line(cx - 7, cy + radius + 2, cx - 11, cy + radius + 10, fill=outline, width=2)
         c.create_line(cx + 7, cy + radius + 2, cx + 11, cy + radius + 10, fill=outline, width=2)
@@ -96,12 +98,12 @@ def _draw_alarm_clock(c, cx: float, cy: float, radius: float, ui: dict, view: di
             extent = max(8.0, min(359.0, 360.0 * float(view.get("progress") or 0)))
             c.create_arc(
                 cx - radius + 6, cy - radius + 6, cx + radius - 6, cy + radius - 6,
-                start=90, extent=-extent, style=tk.ARC, outline=accent, width=3,
+                start=90, extent=-extent, style=tk.ARC, outline=face_accent, width=3,
             )
-        _alarm_hand(c, cx, cy, radius * 0.42, hour_deg, ui["label"], 3)
-        _alarm_hand(c, cx, cy, radius * 0.62, minute_deg, accent, 2)
-        _alarm_hand(c, cx, cy, radius * 0.72, second_deg, accent, 1)
-        c.create_oval(cx - 3.5, cy - 3.5, cx + 3.5, cy + 3.5, fill=accent, outline="")
+        _alarm_hand(c, cx, cy, radius * 0.42, hour_deg, hour_ink, 3)
+        _alarm_hand(c, cx, cy, radius * 0.62, minute_deg, face_accent, 2)
+        _alarm_hand(c, cx, cy, radius * 0.72, second_deg, face_accent, 1)
+        c.create_oval(cx - 3.5, cy - 3.5, cx + 3.5, cy + 3.5, fill=face_accent, outline="")
         return
     c.create_oval(cx - radius, cy - radius, cx + radius, cy + radius, fill=face, outline=outline, width=2)
     c.create_rectangle(cx - 14, cy - radius - 8, cx - 4, cy - radius + 2, fill=outline, outline="")

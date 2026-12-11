@@ -42,7 +42,7 @@ def _blend(a, b, weight):
     return "#" + "".join(f"{n:02x}" for n in rgb)
 
 
-def _legible(color, background, threshold=4.5):
+def legible(color, background, threshold=4.5):
     if contrast(color, background) >= threshold:
         return color
     target = max(("#000000", "#ffffff"), key=lambda value: contrast(value, background))
@@ -72,19 +72,21 @@ def theme(style: dict) -> Theme:
     inner = colors["surface_inner"]
     for key in ("text", "text_strong", "text_muted", "accent", "ok", "warn", "danger"):
         threshold = 5.5 if key == "text_muted" else 4.5
-        colors[key] = _legible(colors[key], surface, threshold)
-        colors[f"{key}_inner"] = _legible(colors[key], inner, threshold)
-    colors["data_text"] = _legible(colors["text"], surface, 6.0)
-    colors["data_text_inner"] = _legible(colors["text_inner"], inner, 6.0)
-    colors["accent_text"] = _legible(surface, colors["accent_inner"])
-    colors["tip_text"] = _legible(colors["tip_text"], colors["tip_surface"])
-    colors["claude_code"] = _legible("#c9753d", surface)
-    colors["codex"] = _legible("#7c65da", surface)
-    colors["grok_build"] = _legible("#006b81", surface)
-    colors["cursor_ide"] = _legible("#237a53", surface)
-    colors["input"] = _legible(_blend(colors["codex"], surface, 0.32), surface, 3)
-    colors["cache_write"] = _legible(_blend(colors["codex"], surface, 0.15), surface, 3)
-    colors["output"] = _legible(_blend(colors["codex"], colors["text"], 0.35), surface, 3)
+        colors[key] = legible(colors[key], surface, threshold)
+        colors[f"{key}_inner"] = legible(colors[key], inner, threshold)
+    colors["data_text"] = legible(colors["text"], surface, 6.0)
+    colors["data_text_inner"] = legible(colors["text_inner"], inner, 6.0)
+    fill = style.get("accent_fill")
+    colors["accent_fill"] = fill or colors["accent_inner"]
+    colors["accent_text"] = legible(colors["text_inner"] if fill else surface, colors["accent_fill"])
+    colors["tip_text"] = legible(colors["tip_text"], colors["tip_surface"])
+    colors["claude_code"] = legible("#c9753d", surface)
+    colors["codex"] = legible("#7c65da", surface)
+    colors["grok_build"] = legible("#006b81", surface)
+    colors["cursor_ide"] = legible("#237a53", surface)
+    colors["input"] = legible(_blend(colors["codex"], surface, 0.32), surface, 3)
+    colors["cache_write"] = legible(_blend(colors["codex"], surface, 0.15), surface, 3)
+    colors["output"] = legible(_blend(colors["codex"], colors["text"], 0.35), surface, 3)
     apple = sys.platform == "darwin"
     return Theme(colors, int(style.get("radius") or 0), style.get("bubble_style") != "classic",
                  "PingFang SC" if apple else "Microsoft YaHei UI", "SF Pro Text" if apple else "Segoe UI")
@@ -95,6 +97,7 @@ def css_variables(skin: Theme) -> str:
     properties.update({f"font-{key}": f"{value}px" for key, value in TYPE_SIZE.items()})
     properties.update({f"space-{i}": f"{value}px" for i, value in enumerate(SPACE, 1)})
     properties.update({"radius": f"{skin.radius if skin.rounded else 0}px",
+                       "color-scheme": "dark" if _luminance(skin.colors["surface_inner"]) < _luminance(skin.colors["text_inner"]) else "light",
                        "font-ui": f'"{skin.family}", system-ui, sans-serif',
                        "font-digits": f'"{skin.digits}", system-ui, sans-serif'})
     return "\n".join(f"  --{key}: {value};" for key, value in properties.items())
