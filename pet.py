@@ -4607,14 +4607,12 @@ class UsagePet:
         caption_font = (skin.family, -11)
         amount_font = (skin.digits, -12)
 
-        def detail(y_offset: int, caption: str, amount: str = "", *, min_left: int | None = None) -> None:
+        def detail(y_offset: int, caption: str, amount: str = "") -> None:
             caption_right = right
             if amount:
                 item = c.create_text(right, y + y_offset, anchor="ne", text=amount,
                                      fill=colors["data_text"], font=amount_font)
                 caption_right = c.bbox(item)[0] - 6
-                if min_left is not None and caption_right < min_left:
-                    c.delete(item)
             if caption:
                 item = c.create_text(left, y + y_offset, anchor="nw", text=caption,
                                      fill=colors["text_muted"], font=caption_font)
@@ -4638,11 +4636,9 @@ class UsagePet:
                                focus=self._panel_focus == key)
         self._panel_hits.append((key, *bounds))
         self._panel_hits.extend(footer_hits)
-        if show_estimate:
-            detail(header_y + 5, "", tr(lang, "usage.spend_panel_note", "API 估算按今日用量"), min_left=left + 120)
         estimates = view.source_estimates if view is not None and show_estimate else {}
         cost = local_usage_sources.format_cost
-        overview = local_usage_sources.spend_overview(lang, terminal, csv_cost, estimates)
+        overview = local_usage_sources.spend_overview(lang, terminal, csv_cost, estimates, estimate_today=True)
         for index, (source, status, ticks) in enumerate(overview):
             detail(header_y + 27 + 17 * index, f"{ui_tokens.SOURCE_NAMES[source]} · {status}", cost(ticks, compact=True))
         if expanded:

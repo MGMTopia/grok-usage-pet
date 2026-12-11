@@ -45,21 +45,26 @@ def format_cost(ticks: int | None, *, compact: bool = False) -> str:
     return f"USD {whole}.{decimal.rstrip('0').ljust(2, '0')}"
 
 
-def spend_overview(language, terminal, csv_cost, estimates):
+def spend_overview(language, terminal, csv_cost, estimates, *, estimate_today: bool):
     """Use the same source and amount order in the desktop panel and report."""
     for source in ("codex", "claude_code", "grok_build"):
         ticks, unpriced = estimates.get(source, (None, ()))
         if source == "grok_build" and terminal is not None and csv_cost is not None:
             key, caption, ticks = "spend_split", "按来源列出", None
         elif source == "grok_build" and terminal is not None:
-            key, caption, ticks = "spend_recorded", "终端累计", terminal
+            key, caption, ticks = "spend_recorded", "终端历史累计", terminal
         elif source == "grok_build" and csv_cost is not None:
-            key, caption, ticks = "spend_csv", "旧 CSV 记录", csv_cost
+            key, caption, ticks = "spend_csv", "CSV 导入范围", csv_cost
         elif ticks is not None:
-            if unpriced:
-                key, caption = "spend_partial", "部分 API 估算"
+            if estimate_today:
+                key, caption = "spend_estimated_today", "今日 API 估算"
             else:
-                key, caption = "spend_estimated", "API 估算"
+                key, caption = "spend_estimated_history", "历史 API 估算"
+            status = tr(language, f"usage.{key}", caption)
+            if unpriced:
+                status += tr(language, "usage.spend_partial_suffix", "（部分）")
+            yield source, status, ticks
+            continue
         elif unpriced:
             key, caption = "spend_unpriced", "缺少模型价格"
         else:

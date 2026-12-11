@@ -404,7 +404,7 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
     spend_rows = "".join(
         f'<tr><th scope="row">{SOURCE_NAMES[source]}</th><td>{html.escape(status)}</td>'
         f'<td class="cost-value">{_report_amount(ticks)}</td></tr>'
-        for source, status, ticks in spend_overview(language, terminal_cost, cursor_cost, source_estimates)
+        for source, status, ticks in spend_overview(language, terminal_cost, cursor_cost, source_estimates, estimate_today=False)
     )
     data["labels"] = {
         "input": label("input", "未命中输入"), "cache_write": label("cache_write", "缓存写入"),

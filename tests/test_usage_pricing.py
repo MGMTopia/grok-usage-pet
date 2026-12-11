@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pet
+from local_usage_sources import spend_overview
 from pet_settings import normalize_usage_settings
 from token_ledger import ScanResult, UsageRow
 from ui_tokens import theme
@@ -47,6 +48,9 @@ class UsagePricingTests(unittest.TestCase):
         self.assertEqual(view.source_estimates, {
             "claude_code": (220_500_000_000, ()), "codex": (None, (self.unpriced.model,)),
         })
+        overview = tuple(spend_overview("zh-CN", 123456, None, view.source_estimates, estimate_today=True))
+        self.assertEqual(overview[1:], (("claude_code", "今日 API 估算", 220_500_000_000),
+                                        ("grok_build", "终端历史累计", 123456)))
 
     def test_both_csv_paths_match_and_leave_unknown_amount_blank(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -72,7 +76,7 @@ class UsagePricingTests(unittest.TestCase):
             write_report(path, self.rows, skin, "en", 0, True, estimate=True)
             rendered = path.read_text(encoding="utf-8")
         self.assertIn('id="est-cost-total" class="cost-value"><span title="USD 22.05">USD 22.05', rendered)
-        self.assertIn('<th scope="row">Claude Code</th><td>API estimate</td><td class="cost-value"><span title="USD 22.05">USD 22.05', rendered)
+        self.assertIn('<th scope="row">Claude Code</th><td>Historical API estimate</td><td class="cost-value"><span title="USD 22.05">USD 22.05', rendered)
         self.assertIn('<th scope="row">Codex</th><td>Missing rates</td><td class="cost-value">—', rendered)
         self.assertIn("gpt-5.4-pro&lt;script&gt;", rendered)
         self.assertNotIn(self.unpriced.model, rendered)
