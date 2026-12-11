@@ -45,14 +45,14 @@ def format_cost(ticks: int | None, *, compact: bool = False) -> str:
     return f"USD {whole}.{decimal.rstrip('0').ljust(2, '0')}"
 
 
-def spend_overview(language, terminal, csv_cost, estimates, *, compact=False):
+def spend_overview(language, terminal, csv_cost, estimates):
     """Use the same source and amount order in the desktop panel and report."""
     for source in ("codex", "claude_code", "grok_build"):
         ticks, unpriced = estimates.get(source, (None, ()))
         if source == "grok_build" and terminal is not None and csv_cost is not None:
             key, caption, ticks = "spend_split", "按来源列出", None
         elif source == "grok_build" and terminal is not None:
-            key, caption, ticks = "spend_recorded", "终端记录", terminal
+            key, caption, ticks = "spend_recorded", "终端累计", terminal
         elif source == "grok_build" and csv_cost is not None:
             key, caption, ticks = "spend_csv", "旧 CSV 记录", csv_cost
         elif ticks is not None:
@@ -64,7 +64,7 @@ def spend_overview(language, terminal, csv_cost, estimates, *, compact=False):
             key, caption = "spend_unpriced", "缺少模型价格"
         else:
             key, caption = "spend_missing", "无本机金额"
-        yield source, tr(language, f"usage.{key}", caption), format_cost(ticks, compact=compact)
+        yield source, tr(language, f"usage.{key}", caption), ticks
 
 
 def grok_root() -> Path:

@@ -35,6 +35,11 @@ p, small { color: var(--text-muted) }
 details > summary { cursor: pointer; width: fit-content; padding: 4px 0 }
 details table { margin-bottom: var(--space-4) }
 #grok-source-details { margin-top: var(--space-2) }
+.spend-sources { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-width: 36rem;
+  gap: var(--space-1) var(--space-4); margin: var(--space-2) 0 }
+.spend-sources dt { font-weight: 600 }
+.spend-sources dd { margin: 0; color: var(--text-muted) }
+.spend-daily :is(th, td):not(:first-child) { text-align: right }
 fieldset { border: 0; padding: 0; display: flex; gap: var(--space-4); flex-wrap: wrap; margin: 0 0 var(--space-4) }
 label { display: inline-flex; gap: 6px; align-items: center; min-height: 24px }
 select, button { font: inherit; background: var(--surface-inner); border: 1px solid var(--outline);
@@ -297,6 +302,16 @@ def _picture(icon: Path | None) -> str:
     return f'<img src="data:image/png;base64,{encoded}" alt="">'
 
 
+def _report_amount(ticks: int | None, *, unit: bool = True) -> str:
+    if ticks is None:
+        return "—"
+    exact = format_cost(ticks)
+    display = "USD &lt;0.01" if 0 < ticks < 100_000_000 else format_cost(ticks, compact=True)
+    if not unit:
+        display = display.removeprefix("USD ")
+    return f'<span title="{exact}">{display}</span>'
+
+
 def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: str, day_start: int,
                  hide_projects: bool, *, icon: Path | None = None, scanning: bool = False,
                  cursor_capture: bool = False,
@@ -310,20 +325,24 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
     def esc(key, zh, **values):
         return html.escape(label(key, zh, **values))
 
+    def daily_table(records, body_id, date_heading):
+        daily_rows = "".join(
+            f'<tr><td>{html.escape(day)}</td><td class="cost-value">{_report_amount(ticks if priced else None, unit=False)}</td>'
+            f'<td>{priced}</td><td>{missing}</td></tr>'
+            for day, ticks, priced, missing in reversed(records)
+        )
+        return f'''<table class="spend-daily"><thead><tr><th scope="col">{date_heading}</th><th scope="col">USD</th>
+<th scope="col">{esc("grok_cost_priced", "有金额")}</th><th scope="col">{esc("grok_cost_missing", "缺金额")}</th>
+</tr></thead><tbody id="{body_id}">{daily_rows}</tbody></table>'''
+
     data = report_data(rows, day_start, hide_projects)
     cost_days = [(day, int(ticks), priced, missing)
                  for day, ticks, priced, missing in data.pop("grok_cost") if day <= data["today"]]
     priced_count = sum(priced for _, _, priced, _ in cost_days)
     missing_count = sum(missing for _, _, _, missing in cost_days)
     terminal_cost = sum(ticks for _, ticks, _, _ in cost_days) if priced_count else None
-    cost_total = format_cost(terminal_cost)
-    cost_rows = "".join(
-        f"<tr><td>{day}</td><td>{format_cost(ticks if priced else None)}</td>"
-        f"<td>{priced}</td><td>{missing}</td></tr>"
-        for day, ticks, priced, missing in reversed(cost_days)
-    )
-    if not cost_rows:
-        cost_rows = f'<tr><td colspan="4">{esc("grok_cost_empty", "本机记录中暂无 Grok Build 金额")}</td></tr>'
+    terminal_status = (esc("grok_turn_counts", "{priced} 轮有金额 · {missing} 轮缺金额",
+                           priced=priced_count, missing=missing_count) if cost_days else esc("grok_no_terminal", "暂无终端记录"))
 
     desktop_rows = [row for row in rows if row.source == "cursor_ide"]
     desktop_turns = sum(row.calls for row in desktop_rows)
@@ -334,31 +353,34 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
     else:
         desktop_status = tr(language, "usage.grok_desktop_off", "采集未开启")
 
-    desktop_totals = ""
     if desktop_turns:
         total = sum(row.total for row in desktop_rows)
         cache_read = sum(row.cache_read for row in desktop_rows)
-        desktop_totals = f'<p>{total:,} Token · {esc("cache_read", "缓存读取")} {cache_read:,}</p>'
+        desktop_status += f" · {total:,} Token · {label('cache_read', '缓存读取')} {cache_read:,}"
+
     cursor_cost = None
-    cursor_report = f'<p>{html.escape(tr(language, "usage.grok_csv_unimported", "旧 Cursor CSV · 尚未导入"))}</p>'
+    cursor_status = esc("grok_csv_missing", "尚未导入")
+    terminal_name = esc("grok_terminal", "终端")
+    csv_name = esc("grok_legacy_csv", "旧 Cursor CSV")
+    daily_history = []
+    if cost_days:
+        daily_history.append(f'<h3>{terminal_name}</h3>{daily_table(cost_days, "grok-cost-days", esc("date", "日期"))}')
     if cursor_spend:
-        cursor_cost = (
-            sum(ticks for _, (ticks, _, _) in cursor_spend)
-            if any(priced for _, (_, priced, _) in cursor_spend) else None
-        )
-        cursor_rows = "".join(
-            f"<tr><td>{html.escape(day)}</td><td>{format_cost(ticks if priced else None)}</td>"
-            f"<td>{priced}</td><td>{missing}</td></tr>"
-            for day, (ticks, priced, missing) in reversed(cursor_spend)
-        )
-        cursor_report = f'''<p>{esc("cursor_csv_total", "Cursor 导出文件 Cost 列合计")} <strong id="cursor-cost-total" class="cost-value">{format_cost(cursor_cost)}</strong></p>
-<p>{esc("cursor_csv_scope", "仅覆盖最近导入的文件。按 UTC 分日，Cost 列金额依 Cursor 的统计口径。")}</p>
-<table><thead><tr><th scope="col">{esc("date", "日期")}</th><th scope="col">USD</th>
-<th scope="col">{esc("grok_cost_priced", "有金额的轮次")}</th>
-<th scope="col">{esc("grok_cost_missing", "缺少金额的轮次")}</th></tr></thead><tbody>{cursor_rows}</tbody></table>'''
+        csv_dates = [(day, ticks, priced, missing) for day, (ticks, priced, missing) in cursor_spend]
+        csv_priced = sum(priced for _, _, priced, _ in csv_dates)
+        cursor_cost = sum(ticks for _, ticks, _, _ in csv_dates) if csv_priced else None
+        cursor_status = esc("grok_turn_counts", "{priced} 轮有金额 · {missing} 轮缺金额",
+                            priced=csv_priced, missing=sum(missing for _, _, _, missing in csv_dates))
+        daily_history.append(f'<h3>{csv_name}</h3>{daily_table(csv_dates, "cursor-cost-days", esc("date_utc", "日期（UTC）"))}')
     spend_note = ""
     if priced_count and cursor_cost is not None:
-        spend_note = f'<p id="grok-cost-overlap">{esc("grok_spend_separate", "终端记录与 CSV 可能覆盖同一用量，金额按来源显示。")}</p>'
+        terminal_status = f'{_report_amount(terminal_cost)} · {terminal_status}'
+        cursor_status = f'{_report_amount(cursor_cost)} · {cursor_status}'
+        spend_note = f'<small id="grok-cost-overlap">{esc("grok_spend_separate", "终端与 CSV 可能重叠，金额按来源显示。")}</small>'
+    daily_details = ""
+    if daily_history:
+        daily_details = (f'<details id="grok-daily-details"><summary>{esc("grok_daily", "按日查看")}</summary>'
+                         f'{"".join(daily_history)}</details>')
     estimate_report = ""
     source_estimates = {}
     if estimate:
@@ -374,15 +396,15 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
             stale = f'<p>{esc("estimate_stale", "价格表已超过 180 天，请以最新公开价格为准。")}</p>'
         estimate_report = f'''<section>
 <h2>{esc("estimate_title", "历史 API 等价估算（非账单）")}</h2>
-<p><strong id="est-cost-total" class="cost-value">{format_cost(total)}</strong></p>
+<p><strong id="est-cost-total" class="cost-value">{_report_amount(total)}</strong></p>
 <p>{esc("estimate_scope", "以随程序发布的标准 API 基础单价计算，缓存写入采用短时单价。订阅实际费用以账单为准。")}</p>
 <p>{esc("estimate_date", "价格表日期 {date}", date=price_date.isoformat())}</p>
 {missing_prices}{stale}
 </section>'''
     spend_rows = "".join(
         f'<tr><th scope="row">{SOURCE_NAMES[source]}</th><td>{html.escape(status)}</td>'
-        f'<td class="cost-value">{amount}</td></tr>'
-        for source, status, amount in spend_overview(language, terminal_cost, cursor_cost, source_estimates)
+        f'<td class="cost-value">{_report_amount(ticks)}</td></tr>'
+        for source, status, ticks in spend_overview(language, terminal_cost, cursor_cost, source_estimates)
     )
     data["labels"] = {
         "input": label("input", "未命中输入"), "cache_write": label("cache_write", "缓存写入"),
@@ -429,21 +451,15 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 <h2>{html.escape(tr(language, "usage.spend_details", "花费与来源"))}</h2>
 <table><thead><tr><th scope="col">{esc("source", "工具")}</th><th scope="col">{esc("spend_basis", "金额口径")}</th>
 <th scope="col">USD</th></tr></thead><tbody id="spend-overview">{spend_rows}</tbody></table>
-{spend_note}
 <details id="grok-source-details">
-<summary>Grok Build · {esc("grok_details", "查看来源明细")}</summary>
-<h3>{html.escape(tr(language, "usage.grok_desktop", "桌面（原 Cursor）"))}</h3>
-<p id="cursor-spend-status">{html.escape(desktop_status)}</p>
-{desktop_totals}
-<h3>{esc("grok_terminal", "终端")}</h3>
-<p>{esc("grok_cost_hint", "仅汇总 Grok Build 原始记录中已有的美元金额。缺失金额的轮次单独列出。")}</p>
-<p>{esc("grok_cost_total", "全部历史已记录")} <strong id="grok-cost-total" class="cost-value">{cost_total}</strong>
- · {esc("grok_cost_missing", "缺少金额的轮次")} <span id="grok-cost-missing">{missing_count}</span></p>
-<table><thead><tr><th scope="col">{esc("date", "日期")}</th><th scope="col">USD</th>
-<th scope="col">{esc("grok_cost_priced", "有金额的轮次")}</th>
-<th scope="col">{esc("grok_cost_missing", "缺少金额的轮次")}</th></tr></thead><tbody id="grok-cost-days">{cost_rows}</tbody></table>
-<h3>{esc("grok_legacy_csv", "旧 Cursor CSV")}</h3>
-{cursor_report}
+<summary>{esc("grok_details", "Grok Build 明细")}</summary>
+<dl class="spend-sources">
+<dt>{terminal_name}</dt><dd>{terminal_status}</dd>
+<dt>{html.escape(tr(language, "usage.grok_desktop", "桌面（原 Cursor）"))}</dt><dd>{html.escape(desktop_status)}</dd>
+<dt>{csv_name}</dt><dd>{cursor_status}</dd>
+</dl>
+{spend_note}
+{daily_details}
 </details>
 </section>
 {estimate_report}

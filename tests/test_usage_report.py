@@ -89,11 +89,23 @@ class UsageReportTests(unittest.TestCase):
         self.assertIn('<th scope="row">Grok Build</th><td>By source</td><td class="cost-value">—', static_html)
         self.assertIn('<th scope="row">Codex</th><td>No local amount</td><td class="cost-value">—', static_html)
         self.assertIn('<th scope="row">Claude Code</th><td>No local amount</td><td class="cost-value">—', static_html)
-        self.assertIn('id="grok-cost-total" class="cost-value">USD 0.0000123456', static_html)
-        self.assertIn('id="grok-cost-missing">1', static_html)
+        self.assertIn('<details id="grok-daily-details"><summary>View by day</summary>', static_html)
+        self.assertIn('title="USD 0.0000123456">USD &lt;0.01</span> · 1 priced · 1 unpriced', static_html)
         self.assertIn("2020-01-02", static_html)
-        self.assertIn('id="cursor-cost-total" class="cost-value">USD 0.0000123456', static_html)
+        self.assertIn('id="cursor-cost-days"', static_html)
         self.assertNotIn('USD 0.0000246912', static_html)
         for heading in ('Desktop (formerly Cursor)', 'Terminal', 'Legacy Cursor CSV'):
-            self.assertIn(f'<h3>{heading}</h3>', static_html)
+            self.assertIn(f'<dt>{heading}</dt>', static_html)
         self.assertIn("Recorded turns 1 (tokens only)", static_html)
+
+    def test_single_terminal_total_is_displayed_once_at_cent_precision(self):
+        minute = int(datetime(2020, 1, 2, 12, tzinfo=UTC).timestamp() // 60)
+        row = UsageRow(minute, "grok_build", "fixture", "", 1, 0, 0, 1, 0, 1, 874643225280)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "usage.html"
+            write_report(path, (row,), theme(pet.style()), "en", 0, True)
+            static = path.read_text(encoding="utf-8").partition('<script id="data"')[0]
+        self.assertEqual(static.count('>USD 87.46</span>'), 1)
+        self.assertIn('title="USD 87.464322528">USD 87.46', static)
+        self.assertIn('title="USD 87.464322528">87.46', static)
+        self.assertIn('<dt>Legacy Cursor CSV</dt><dd>No file imported</dd>', static)

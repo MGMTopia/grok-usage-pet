@@ -4641,12 +4641,12 @@ class UsagePet:
         if show_estimate:
             detail(header_y + 5, "", tr(lang, "usage.spend_panel_note", "API 估算按今日用量"), min_left=left + 120)
         estimates = view.source_estimates if view is not None and show_estimate else {}
-        overview = local_usage_sources.spend_overview(lang, terminal, csv_cost, estimates, compact=True)
-        for index, (source, status, amount) in enumerate(overview):
-            detail(header_y + 27 + 17 * index, f"{ui_tokens.SOURCE_NAMES[source]} · {status}", amount)
+        cost = local_usage_sources.format_cost
+        overview = local_usage_sources.spend_overview(lang, terminal, csv_cost, estimates)
+        for index, (source, status, ticks) in enumerate(overview):
+            detail(header_y + 27 + 17 * index, f"{ui_tokens.SOURCE_NAMES[source]} · {status}", cost(ticks, compact=True))
         if expanded:
             c.create_line(left, y + header_y + 76, right, y + header_y + 76, fill=colors["track"])
-            cost = local_usage_sources.format_cost
             if missing:
                 terminal_label += " · " + tr(lang, "usage.grok_spend_partial", "{count} 轮无金额", count=missing)
             if desktop:
