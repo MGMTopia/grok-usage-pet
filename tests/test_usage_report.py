@@ -91,6 +91,6 @@ class UsageReportTests(unittest.TestCase):
         self.assertIn("2020-01-02", static_html)
         self.assertIn('id="cursor-cost-total" class="cost-value">USD 0.0000123456', static_html)
         self.assertNotIn('USD 0.0000246912', static_html)
-        for heading in ('Desktop', 'Terminal', 'Legacy Cursor CSV'):
+        for heading in ('Cursor desktop', 'Terminal', 'Imported Cursor CSV'):
             self.assertIn(f'<h3>{heading}</h3>', static_html)
-        self.assertIn("Recorded turns 1 (tokens only)", static_html)
+        self.assertIn("Cursor desktop · recorded turns 1, no cost", static_html)

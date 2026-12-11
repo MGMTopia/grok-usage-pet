@@ -12,7 +12,7 @@
 
 ## 安装
 
-1. 从[最新版发布页](https://github.com/MGMTopia/grok-usage-pet/releases/latest)下载 Windows ZIP。v0.5.1 包名为 **`GrokUsagePet-v0.5.1-Windows-x64.zip`**，支持 Windows 10/11 x64，无需安装 Python。
+1. 从[最新版发布页](https://github.com/MGMTopia/grok-usage-pet/releases/latest)下载 Windows ZIP。v0.5.2 包名为 **`GrokUsagePet-v0.5.2-Windows-x64.zip`**，支持 Windows 10/11 x64，无需安装 Python。
 2. 解压**整个文件夹**（含 `_internal`），双击 `GrokUsagePet.exe`。
 3. 在本机登录你使用的工具。Codex 用 `codex login` 登录 ChatGPT 账号，Claude Code 在会话中输入 `/login` 登录 Claude 订阅账号。登录后可右键寄居蟹选择「刷新」。
 
@@ -22,7 +22,7 @@
 
 顶部「用量」显示 Claude Code 和 Codex CLI 本机日志的今日 Token、缓存读取和近 7 天趋势。点「打开报表」可离线查看工具、模型、项目和小时分布。「设置 → Token 用量」可以调整日界线、隐藏报表中的项目名、暂停统计和清除数据。[统计口径与操作说明](docs/USAGE.zh-CN.md#本地-token-用量)
 
-小窗口与报表可展开 Grok Build，查看桌面、终端和离线导入的旧 Cursor CSV。终端记录与 CSV 的金额按来源列出。API 等价费用估算可单独开启，使用内置价格表。报表与设置均可按日期范围导出 CSV。每日预算达到 80% 或 100% 时会提醒，用量板块可以静音到下一个日界线。
+用 Grok Build 或 Cursor 时，小窗口与报表可展开 Grok Build，查看终端记录、Cursor 桌面用量和导入的 Cursor CSV；终端与 CSV 金额分开列出、不相加。只用 Claude Code 和 Codex 时不显示这一组。API 等价费用估算可单独开启，使用内置价格表。报表与设置均可按日期范围导出 CSV。每日预算达到 80% 或 100% 时会提醒，用量板块可以静音到下一个日界线。
 
 ## 支持的套餐
 

@@ -16,7 +16,7 @@ Hover over **CRT Crab** to see how much of your five-hour and weekly subscriptio
 
 ## Install
 
-1. Download the Windows ZIP from the [latest release](https://github.com/MGMTopia/grok-usage-pet/releases/latest). The v0.5.1 package is **`GrokUsagePet-v0.5.1-Windows-x64.zip`**. Windows 10/11 x64 can run the portable build without Python.
+1. Download the Windows ZIP from the [latest release](https://github.com/MGMTopia/grok-usage-pet/releases/latest). The v0.5.2 package is **`GrokUsagePet-v0.5.2-Windows-x64.zip`**. Windows 10/11 x64 can run the portable build without Python.
 2. Extract the **entire folder**, including `_internal`, and open `GrokUsagePet.exe`.
 3. Sign in locally to the tool you use. Use `codex login` with your ChatGPT account, or enter `/login` in Claude Code with your Claude subscription. Right-click the crab and choose **Refresh** after signing in.
 
@@ -24,7 +24,7 @@ AI Quota Pet uses your existing local sign-in to query the provider. It does not
 
 ## Local token usage
 
-Choose **Usage** to see today's tokens, cache reads and the seven-day trend. Expand **Grok Build** in the panel or report to see desktop records, terminal history, and legacy Cursor CSV data. Terminal and CSV amounts are shown by source. Export a date range from the report or from **Settings → Token usage**. In the same settings section, set a daily budget to receive reminders at 80% and 100%. The usage panel can mute reminders until the next day boundary. Optional API-equivalent estimates use bundled rates and are labeled separately. [Local token usage privacy](SECURITY.md#local-token-usage)
+Choose **Usage** to see today's tokens, cache reads and the seven-day trend. If you use Grok Build or Cursor, expand **Grok Build** in the panel or report to see terminal history, Cursor desktop turns and an imported Cursor CSV; terminal and CSV amounts are listed separately and never added. Users who only run Claude Code and Codex do not see this group. Export a date range from the report or from **Settings → Token usage**. In the same settings section, set a daily budget to receive reminders at 80% and 100%. The usage panel can mute reminders until the next day boundary. Optional API-equivalent estimates use bundled rates and are labeled separately. [Local token usage privacy](SECURITY.md#local-token-usage)
 
 ## Supported plans
 

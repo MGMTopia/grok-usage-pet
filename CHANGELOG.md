@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.5.2 — 2026-12-12
+
+A cleaner usage panel and report. Git tag: `v0.5.2`.
+
+- The usage report's charts now use each skin's own colors, matching the seven-day bars in the panel, instead of the same purple for every skin.
+- The Grok Build group only appears for people who use Grok Build, record Cursor desktop usage or imported a Cursor CSV. Claude Code and Codex users get a shorter panel without an empty button, and the report no longer opens with an unused section.
+- In the report, the Grok Build section moves below the totals and rankings, and history shorter than a week opens on the seven-day range.
+- Cursor sources are named the same way everywhere: "Cursor desktop" and "Cursor CSV" in the panel, report and Settings. Detail lines only list sources that have data.
+- The usage panel is laid out from top to bottom, so the tool list, the Grok Build button and the amounts no longer crowd each other and no empty gap is left above the buttons.
+
 ## 0.5.1 — 2026-12-11
 
 Build tooling update. No changes to features or settings. Git tag: `v0.5.1`.

@@ -84,9 +84,11 @@ def theme(style: dict) -> Theme:
     colors["codex"] = legible("#7c65da", surface)
     colors["grok_build"] = legible("#006b81", surface)
     colors["cursor_ide"] = legible("#237a53", surface)
-    colors["input"] = legible(_blend(colors["codex"], surface, 0.32), surface, 3)
-    colors["cache_write"] = legible(_blend(colors["codex"], surface, 0.15), surface, 3)
-    colors["output"] = legible(_blend(colors["codex"], colors["text"], 0.35), surface, 3)
+    # Token kinds use the skin's own chart colors so the report matches the
+    # panel's sparkline: neutral bars for usage, the accent for output.
+    colors["input"] = colors["text_muted"]
+    colors["cache_write"] = legible(_blend(colors["text_muted"], surface, 0.35), surface, 3)
+    colors["output"] = colors["accent"]
     apple = sys.platform == "darwin"
     return Theme(colors, int(style.get("radius") or 0), style.get("bubble_style") != "classic",
                  "PingFang SC" if apple else "Microsoft YaHei UI", "SF Pro Text" if apple else "Segoe UI")

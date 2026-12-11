@@ -325,12 +325,11 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 
     desktop_rows = [row for row in rows if row.source == "cursor_ide"]
     desktop_turns = sum(row.calls for row in desktop_rows)
+    desktop_status = ""
     if desktop_turns:
-        desktop_status = tr(language, "usage.grok_desktop_turns", "桌面 · {count} 轮，仅 Token", count=desktop_turns)
+        desktop_status = tr(language, "usage.grok_desktop_turns", "Cursor 桌面 · {count} 轮，无金额", count=desktop_turns)
     elif cursor_capture:
-        desktop_status = tr(language, "usage.grok_desktop_wait", "桌面 · 暂无记录")
-    else:
-        desktop_status = tr(language, "usage.grok_desktop_off", "桌面 · 采集未开启")
+        desktop_status = tr(language, "usage.grok_desktop_wait", "Cursor 桌面 · 还没有记录")
 
     desktop_totals = ""
     if desktop_turns:
@@ -338,7 +337,7 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
         cache_read = sum(row.cache_read for row in desktop_rows)
         desktop_totals = f'<p>{total:,} Token · {esc("cache_read", "缓存读取")} {cache_read:,}</p>'
     cursor_cost = None
-    cursor_report = f'<p>{html.escape(tr(language, "usage.grok_csv_unimported", "旧 Cursor CSV · 尚未导入"))}</p>'
+    cursor_report = ""
     if cursor_spend:
         cursor_cost = (
             sum(ticks for _, (ticks, _, _) in cursor_spend)
@@ -356,11 +355,11 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 <th scope="col">{esc("grok_cost_missing", "缺少金额的轮次")}</th></tr></thead><tbody>{cursor_rows}</tbody></table>'''
     spend_note = ""
     if priced_count and cursor_cost is not None:
-        spend_note = f'<p id="grok-cost-overlap">{esc("grok_spend_separate", "终端记录与 CSV 可能覆盖同一用量，金额按来源显示。")}</p>'
+        spend_note = f'<p id="grok-cost-overlap">{esc("grok_spend_separate", "终端记录和 CSV 可能包含同一笔消费，所以分开列出、不相加。")}</p>'
     elif priced_count:
         spend_note = f'<p>{esc("grok_terminal", "终端")} · <strong class="cost-value">{cost_total}</strong></p>'
     elif cursor_cost is not None:
-        spend_note = f'<p>{esc("grok_legacy_csv", "旧 Cursor CSV")} · <strong class="cost-value">{format_cost(cursor_cost)}</strong></p>'
+        spend_note = f'<p>{esc("grok_csv", "导入的 Cursor CSV")} · <strong class="cost-value">{format_cost(cursor_cost)}</strong></p>'
     estimate_report = ""
     if estimate:
         price_date, _ = load_pricing()
@@ -405,6 +404,36 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
             ("projects", "项目排行", "project", "项目"),
         )
     )
+    has_terminal = bool(cost_days) or any(row.source == "grok_build" for row in rows)
+    grok_parts = []
+    if desktop_status:
+        grok_parts.append(f'<h3>{esc("grok_desktop", "Cursor 桌面")}</h3>\n'
+                          f'<p id="cursor-spend-status">{html.escape(desktop_status)}</p>\n{desktop_totals}')
+    if has_terminal:
+        grok_parts.append(f'''<h3>{esc("grok_terminal", "终端")}</h3>
+<p>{esc("grok_cost_hint", "仅汇总 Grok Build 原始记录中已有的美元金额。缺失金额的轮次单独列出。")}</p>
+<p>{esc("grok_cost_total", "全部历史已记录")} <strong id="grok-cost-total" class="cost-value">{cost_total}</strong>
+ · {esc("grok_cost_missing", "缺少金额的轮次")} <span id="grok-cost-missing">{missing_count}</span></p>
+<table><thead><tr><th scope="col">{esc("date", "日期")}</th><th scope="col">USD</th>
+<th scope="col">{esc("grok_cost_priced", "有金额的轮次")}</th>
+<th scope="col">{esc("grok_cost_missing", "缺少金额的轮次")}</th></tr></thead><tbody id="grok-cost-days">{cost_rows}</tbody></table>''')
+    if cursor_report:
+        grok_parts.append(f'<h3>{esc("grok_csv", "导入的 Cursor CSV")}</h3>\n{cursor_report}')
+    # Grok Build, Cursor desktop and the Cursor CSV are optional sources;
+    # users who never used them do not get an empty section.
+    grok_section = ""
+    if grok_parts:
+        grok_section = f'''<section>
+<h2>Grok Build</h2>
+{spend_note}
+<details id="grok-source-details">
+<summary>{esc("grok_details", "查看来源明细")}</summary>
+{"".join(grok_parts)}
+</details>
+</section>
+'''
+    recent = data["earliest"] and (date.fromisoformat(data["today"]) - date.fromisoformat(data["earliest"])).days < 7
+    week_selected, month_selected = (" selected", "") if recent else ("", " selected")
     title = esc("title", "Token 用量报表")
     partial = f'<p>{esc("scanning", "历史日志仍在扫描中。稍后重新打开报表可查看更新。")}</p>' if scanning else ""
     hidden = ' checked disabled' if hide_projects else ""
@@ -420,25 +449,6 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 {_STYLE}</style>
 <main>
 <header>{_picture(icon)}<div><h1>{title}</h1><p>{esc("scope", "主数字为未命中输入、缓存写入和输出之和。缓存读取单独显示。")}</p></div></header>
-<section>
-<h2>Grok Build</h2>
-{spend_note}
-<details id="grok-source-details">
-<summary>{esc("grok_details", "查看来源明细")}</summary>
-<h3>{esc("grok_desktop", "桌面")}</h3>
-<p id="cursor-spend-status">{html.escape(desktop_status)}</p>
-{desktop_totals}
-<h3>{esc("grok_terminal", "终端")}</h3>
-<p>{esc("grok_cost_hint", "仅汇总 Grok Build 原始记录中已有的美元金额。缺失金额的轮次单独列出。")}</p>
-<p>{esc("grok_cost_total", "全部历史已记录")} <strong id="grok-cost-total" class="cost-value">{cost_total}</strong>
- · {esc("grok_cost_missing", "缺少金额的轮次")} <span id="grok-cost-missing">{missing_count}</span></p>
-<table><thead><tr><th scope="col">{esc("date", "日期")}</th><th scope="col">USD</th>
-<th scope="col">{esc("grok_cost_priced", "有金额的轮次")}</th>
-<th scope="col">{esc("grok_cost_missing", "缺少金额的轮次")}</th></tr></thead><tbody id="grok-cost-days">{cost_rows}</tbody></table>
-<h3>{esc("grok_legacy_csv", "旧 Cursor CSV")}</h3>
-{cursor_report}
-</details>
-</section>
 {estimate_report}
 <section aria-label="{esc("overview", "用量概览")}">
 <div class="totals">{summary}</div>
@@ -446,8 +456,8 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 </section>
 <section><h2>{esc("trend", "每日趋势")}</h2>
 <fieldset>
-<label>{esc("range", "范围")} <select id="range"><option value="7">{esc("week", "近 7 天")}</option>
-<option value="30" selected>{esc("month", "近 30 天")}</option><option value="90">{esc("quarter", "近 90 天")}</option>
+<label>{esc("range", "范围")} <select id="range"><option value="7"{week_selected}>{esc("week", "近 7 天")}</option>
+<option value="30"{month_selected}>{esc("month", "近 30 天")}</option><option value="90">{esc("quarter", "近 90 天")}</option>
 <option value="all">{esc("all", "全部")}</option></select></label>
 <label><input id="by-source" type="checkbox">{esc("by_source", "按工具分色")}</label>
 <label><input id="show-cache" type="checkbox">{esc("show_cache", "显示缓存读取（右轴）")}</label>
@@ -457,7 +467,7 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 <div class="plot"><svg id="trend" viewBox="0 0 680 199" role="img" aria-label="{esc("trend", "每日趋势")}"></svg></div>
 <div class="legend" id="legend"></div></section>
 <div class="split">{lists}</div>
-<section><h2>{esc("heatmap", "24 小时分布")}</h2>
+{grok_section}<section><h2>{esc("heatmap", "24 小时分布")}</h2>
 <div class="plot"><svg id="heatmap" role="img" aria-label="{esc("heatmap", "24 小时分布")}"></svg></div></section>
 </main>
 <script id="data" type="application/json">{data_json}</script>
