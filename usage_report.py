@@ -20,9 +20,9 @@ from usage_pricing import load_pricing, summarize_estimate
 
 _STYLE = """
 * { box-sizing: border-box }
-body { margin: 0; font: 16px/1.5 var(--font-ui); color: var(--text); background: var(--surface-inner) }
+body { margin: 0; font: 16px/1.5 var(--font-ui); color: var(--text-inner); background: var(--surface-inner) }
 main { max-width: 1090px; margin: auto; padding: var(--space-5) }
-header, section { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--radius);
+header, section { background: var(--surface); color: var(--text); border: 1px solid var(--outline); border-radius: var(--radius);
   padding: var(--space-5); margin-bottom: var(--space-4); }
 header { display: flex; align-items: center; gap: var(--space-4); box-shadow: 3px 4px var(--shadow) }
 header img { width: 64px; height: 64px; object-fit: contain; image-rendering: pixelated }
@@ -39,7 +39,8 @@ input { accent-color: var(--accent-inner) }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
 .totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(12em, 1fr)); gap: var(--space-3); white-space: nowrap }
 .metric { padding: var(--space-3); background: var(--surface-inner); border-radius: 8px; color: var(--text-inner) }
-.metric strong { display: block; font: 700 1.375rem var(--font-digits); color: var(--text-strong-inner); margin: 4px 0 }
+.metric strong { display: block; font: 700 1.375rem var(--font-digits); color: var(--data-text-inner); margin: 4px 0 }
+.cost-value { color: var(--data-text); font-family: var(--font-digits); font-variant-numeric: tabular-nums }
 .metric small { color: var(--text-muted-inner) }
 .split { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 20em), 1fr)) }
 .plot { overflow-x: auto }
@@ -338,7 +339,7 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
             f"<td>{priced}</td><td>{missing}</td></tr>"
             for day, (ticks, priced, missing) in reversed(cursor_spend)
         )
-        cursor_report = f'''<p>{esc("cursor_csv_total", "Cursor 导出文件 Cost 列合计")} <strong id="cursor-cost-total">{format_cost(cursor_cost)}</strong></p>
+        cursor_report = f'''<p>{esc("cursor_csv_total", "Cursor 导出文件 Cost 列合计")} <strong id="cursor-cost-total" class="cost-value">{format_cost(cursor_cost)}</strong></p>
 <p>{esc("cursor_csv_scope", "仅覆盖最近导入的文件。按 UTC 分日，Cost 列金额依 Cursor 的统计口径。")}</p>
 <table><thead><tr><th scope="col">{esc("date", "日期")}</th><th scope="col">USD</th>
 <th scope="col">{esc("grok_cost_priced", "有金额的轮次")}</th>
@@ -356,7 +357,7 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
             stale = f'<p>{esc("estimate_stale", "价格表已超过 180 天，请以最新公开价格为准。")}</p>'
         estimate_report = f'''<section>
 <h2>{esc("estimate_title", "历史 API 等价估算（非账单）")}</h2>
-<p><strong id="est-cost-total">{format_cost(total)}</strong></p>
+<p><strong id="est-cost-total" class="cost-value">{format_cost(total)}</strong></p>
 <p>{esc("estimate_scope", "以随程序发布的标准 API 基础单价计算，缓存写入采用短时单价。订阅实际费用以账单为准。")}</p>
 <p>{esc("estimate_date", "价格表日期 {date}", date=price_date.isoformat())}</p>
 {missing_prices}{stale}
@@ -404,7 +405,7 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 <section>
 <h2>{esc("grok_cost", "Grok Build 本机记录的花费")}</h2>
 <p>{esc("grok_cost_hint", "仅汇总 Grok Build 原始记录中已有的美元金额。缺失金额的轮次单独列出。")}</p>
-<p>{esc("grok_cost_total", "全部历史已记录")} <strong id="grok-cost-total">{cost_total}</strong>
+<p>{esc("grok_cost_total", "全部历史已记录")} <strong id="grok-cost-total" class="cost-value">{cost_total}</strong>
  · {esc("grok_cost_missing", "缺少金额的轮次")} <span id="grok-cost-missing">{missing_count}</span></p>
 <table><thead><tr><th scope="col">{esc("date", "日期")}</th><th scope="col">USD</th>
 <th scope="col">{esc("grok_cost_priced", "有金额的轮次")}</th>

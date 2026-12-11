@@ -19,6 +19,10 @@ class UsageThemeTests(unittest.TestCase):
                     self.assertGreaterEqual(ui_tokens.contrast(colors[key + "_inner"], colors["surface_inner"]), 4.5, key)
                 self.assertGreaterEqual(ui_tokens.contrast(colors["accent_text"], colors["accent_inner"]), 4.5)
                 self.assertGreaterEqual(ui_tokens.contrast(colors["tip_text"], colors["tip_surface"]), 4.5)
+                self.assertGreaterEqual(ui_tokens.contrast(colors["text_muted"], colors["surface"]), 5.5)
+                self.assertGreaterEqual(ui_tokens.contrast(colors["text_muted_inner"], colors["surface_inner"]), 5.5)
+                self.assertGreaterEqual(ui_tokens.contrast(colors["data_text"], colors["surface"]), 6)
+                self.assertGreaterEqual(ui_tokens.contrast(colors["data_text_inner"], colors["surface_inner"]), 6)
                 for label in ("input", "cache_write", "output", *ui_tokens.SOURCE_NAMES):
                     self.assertGreaterEqual(ui_tokens.contrast(colors[label], colors["surface"]), 3, label)
                 self.assertIn(f"--surface: {colors['surface']};", ui_tokens.css_variables(skin))

@@ -4570,14 +4570,23 @@ class UsagePet:
                              getattr(self, "_press_hit", None) == "usage:report", self._panel_focus == "usage:report",
                              disabled=busy or self._preview_mode)
         self._panel_hits.append(("usage:report", *button))
+        def detail(y_offset: int, caption: str, amount: str = "") -> None:
+            c.create_text(left, y + y_offset, anchor="nw", text=caption,
+                          fill=colors["text_muted"], font=skin.font("small"))
+            if amount:
+                c.create_text(right, y + y_offset, anchor="ne", text=amount,
+                              fill=colors["data_text"], font=(skin.digits, -ui_tokens.TYPE_SIZE["body"], "bold"))
+
         grok, missing, cursor = view.spend if view is not None else (None, 0, 0)
-        cost = tr(lang, "usage.grok_spend", "Grok Build 历史 · {amount}",
-                  amount=local_usage_sources.format_cost(grok, compact=True))
+        grok_label = tr(lang, "usage.grok_spend", "Grok Build 历史")
         if missing:
-            cost += " · " + tr(lang, "usage.grok_spend_partial", "{count} 轮无金额", count=missing)
+            grok_label += " · " + tr(lang, "usage.grok_spend_partial", "{count} 轮无金额", count=missing)
+        detail(150, grok_label, local_usage_sources.format_cost(grok, compact=True))
+
+        cursor_amount = ""
         if view is not None and view.cursor_cost is not None:
-            cursor_status = tr(lang, "usage.cursor_csv_spend", "Cursor CSV · {amount}",
-                               amount=local_usage_sources.format_cost(view.cursor_cost, compact=True))
+            cursor_status = tr(lang, "usage.cursor_csv_spend", "Cursor CSV")
+            cursor_amount = local_usage_sources.format_cost(view.cursor_cost, compact=True)
         elif view is not None and view.cursor_imported:
             cursor_status = tr(lang, "usage.cursor_csv_empty", "Cursor CSV · 文件中无金额")
         elif cursor:
@@ -4586,18 +4595,16 @@ class UsagePet:
             cursor_status = tr(lang, "usage.cursor_spend_wait", "Cursor · 等待桌面 Agent 完成一轮")
         else:
             cursor_status = tr(lang, "usage.cursor_spend_off", "Cursor · 本地采集未开启")
-        c.create_text(left, y + 150, anchor="nw", text=cost, fill=colors["text_strong"], font=skin.font("small"))
-        c.create_text(left, y + 166, anchor="nw", text=cursor_status, fill=colors["text_muted"], font=skin.font("small"))
+        detail(166, cursor_status, cursor_amount)
         if show_estimate:
             ticks, unpriced = view.estimate if view is not None else (None, ())
             amount = local_usage_sources.format_cost(ticks, compact=True)
             if ticks is None and unpriced:
                 amount = tr(lang, "report.estimate_unpriced", "无价格")
-            estimate_label = tr(lang, "usage.estimate_today", "今日 API 估算（非账单） · {amount}", amount=amount)
+            estimate_label = tr(lang, "usage.estimate_today", "今日 API 估算（非账单）")
             if ticks is not None and unpriced:
                 estimate_label += " · " + tr(lang, "usage.estimate_partial", "部分模型")
-            c.create_text(left, y + 182, anchor="nw", text=estimate_label, width=right - left,
-                          fill=colors["text_muted"], font=skin.font("small"))
+            detail(182, estimate_label, amount)
         if view is None or not view.has_data:
             ui_kit.empty_state(c, skin, left, y + 16, right - left, notice)
             return
@@ -4609,7 +4616,7 @@ class UsagePet:
         else:
             comparison = ""
         level = usage_budget.budget_level(view.today, limit) if view.days[-1][0].isoformat() == day else 0
-        tone = "danger" if level == 100 else "warn" if level == 80 else "text_strong"
+        tone = "danger" if level == 100 else "warn" if level == 80 else "data_text"
         ui_kit.big_number(c, skin, left, right, y + 8,
                           tr(lang, "usage.today", "今日 token · 不含缓存读取"), fmt(view.today), comparison, tone=tone)
         self._panel_hits.append(("usage:comparison", right - 112, y + 24, right, y + 48))
@@ -4624,8 +4631,10 @@ class UsagePet:
         for index, (source, (input_count, write, _read, output)) in enumerate(view.sources):
             start = left + (index % 2) * (right - left) // 2
             line = y + 112 + 18 * (index // 2)
-            c.create_text(start, line, anchor="nw", text=f"{ui_tokens.SOURCE_NAMES[source]} {fmt(input_count + write + output)}",
-                          fill=colors[source], font=skin.font("body"))
+            c.create_rectangle(start, line + 4, start + 6, line + 10, fill=colors[source], outline="")
+            c.create_text(start + 10, line, anchor="nw",
+                          text=f"{ui_tokens.SOURCE_NAMES[source]} {fmt(input_count + write + output)}",
+                          fill=colors["text"], font=skin.font("body"))
             self._panel_hits.append((f"usage:source:{source}", start, line - 2, start + (right - left) // 2, line + 16))
         if notice:
             c.create_text(left, button_y - 29, anchor="nw", text=notice, width=right - left,
