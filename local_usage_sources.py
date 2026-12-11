@@ -29,6 +29,10 @@ CREATE TABLE IF NOT EXISTS grok_files (
 MAX_FILE_BYTES = 8 * 1024 * 1024
 
 
+def usage_group(source: str) -> str:
+    return "grok_build" if source == "cursor_ide" else source
+
+
 def format_cost(ticks: int | None, *, compact: bool = False) -> str:
     if ticks is None:
         return "—"

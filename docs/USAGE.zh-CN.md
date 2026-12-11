@@ -4,7 +4,7 @@ AI Quota Pet 是 Windows 10/11 上的非官方透明桌宠，默认显示 Codex 
 
 ## 安装
 
-1. 获取 Windows x64 ZIP。v0.4.2 包名为 `GrokUsagePet-v0.4.2-Windows-x64.zip`，公开版本见 GitHub Releases。
+1. 获取 Windows x64 ZIP。v0.5.0 包名为 `GrokUsagePet-v0.5.0-Windows-x64.zip`，公开版本见 GitHub Releases。
 2. 解压整个文件夹，不要只复制 EXE。
 3. 至少登录一个数据来源：
    - Codex：本机 ChatGPT 登录过 Codex（不要用纯 API Key 模式）；
@@ -43,7 +43,7 @@ AI Quota Pet 是 Windows 10/11 上的非官方透明桌宠，默认显示 Codex 
 
 ## 本地 Token 用量
 
-用量报表的「Grok Build 本机记录的花费」默认显示所有可用历史，与趋势图的日期选择独立。金额来自已有 `usage.json` 中的美元记录。没有金额的轮次单独列出。额度百分比和订阅账单各自保留原口径。
+在小窗口或报表展开「Grok Build」，可查看桌面、终端和旧 Cursor CSV。终端金额来自本机 `usage.json`，默认覆盖所有可用历史，与趋势图的日期选择独立。复制到分叉会话的同一轮只记一次。缺少金额的轮次单独列出。终端和 CSV 缺少可对应的轮次标识，两者可能覆盖同一用量，金额按来源显示。
 
 在「设置 → Token 用量」开启「记录今后的 Cursor 桌面用量」，即可记录桌面主 Agent 完成后的 Token。此开关会添加独立的本地 `stop` Hook。暂停用量后 Hook 会停止记录。既有 Cursor 会话的 Token 及 Grok Bot 云端会话缺少可验证的本机逐轮记录。导入 Cursor 用量页导出的 CSV 后，可在小窗口与报表查看该文件的金额。每次导入替换上一次结果。
 

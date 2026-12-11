@@ -1,6 +1,7 @@
 {
   "id": "crt-crab",
   "displayName": "旧壳寄居蟹 / CRT Crab",
+  "displayNames": { "zh-CN": "旧壳寄居蟹", "en": "CRT Crab" },
   "description": "原创像素寄居蟹，背着一台以卷曲电话线固定的旧终端。",
   "spritesheetPath": "spritesheet.webp",
   "icon": "app.ico",
@@ -13,7 +14,8 @@
     "barStyle": "rounded",
     "tipStyle": "rounded",
     "decoration": "none",
-    "bubbleDecoration": "none",
+    "bubbleDecoration": "crt",
+    "clockStyle": "crt",
     "bubbleFill": "#F7E8D0",
     "bubbleOutline": "#657963",
     "bubbleShadow": "#CBB591",

@@ -22,19 +22,34 @@ built-in preset, so older third-party skins remain compatible.
 Built-in presets are `tech`, `soft`, and the compatibility-only `classic`.
 Supported shape values are `rounded`/`classic` for `bubbleStyle`,
 `rounded`/`square` for bars and tips, and `none`/`bow`/`circuit` for decoration.
-`bubbleDecoration` controls only the small emblem above the quota bubble;
-it accepts `none`, `bow`, `circuit`, `paw`, `beret`, or `pcb`. When omitted or
+`bubbleDecoration` controls the small emblem above the quota, clock, and usage panels.
+It accepts `none`, `bow`, `circuit`, `paw`, `beret`, `pcb`, or `crt`. When omitted or
 invalid, it follows `decoration` for backward compatibility. The main
-`decoration` token still controls clock styling and menu marks; changing the
+`decoration` token still controls menu marks; changing the
 quota emblem does not alter those surfaces.
+
+`clockStyle` selects the alarm clock drawn in the clock panel: `plain`,
+`circuit`, `bow`, `crt`, or `paw`. When omitted or invalid, `circuit` and
+`bow` decorations keep their matching clocks and every other skin uses
+`plain`. Every shipped skin sets its own clock; `plain` is the fallback for
+third-party skins.
+
+Pick interface colors from the character's own sprite rather than generic
+greys: the background from a large light area of the character (or a dark one
+for a dark character), text from its darkest outline or hair colour, muted text
+from a middle shade of the same hue, and `accent` from its signature saturated
+colour. Use white text only on a dark background. See the
+[UI design language](design/UI-LANGUAGE.zh-CN.md#311-从角色取色) for the full rule.
 Colors must use `#RRGGBB`; invalid presets, colors, or enum values safely fall
 back to the soft preset. `radius` is clamped to 0–28.
 
 Available color tokens include `bubbleFill`, `bubbleOutline`, `bubbleShadow`,
 `label`, `labelHot`, `barTrack`, `barOk`, `barMid`, `barLow`, `barLayerLight`,
 `barLayerDark`, `percentage`, `tipFill`, `tipOutline`, `tipTitle`, `tipText`,
-`spinner`, `accent`, `inner`, `muted`, and the
+`spinner`, `accent`, `accentFill`, `inner`, `muted`, and the
 `settingsBackground`/`settingsForeground`/`settingsMuted` family.
+
+Set `accentFill` to choose a separate background for selected controls and primary buttons. `accent` remains the color for focus outlines and other highlights.
 
 Themes change colors, radius, bar/tip shape, and the decorative mark. Every
 quota row shows the same content (name, period, remaining, reset on hover).
@@ -48,7 +63,8 @@ or credential access.
 `pack-windows.ps1` copies the whole `skins/` tree into the zip. Only finished
 themes belong there:
 
-- `original` — default Pip
+- `crt-crab` — default CRT Crab
+- `original` — Classic Pip
 - `megumi-kato` — optional fan theme
 - `chujiu` — 布偶猫初九
 
@@ -57,7 +73,10 @@ in `skins-archive/` or `work/` and are not packed. Copy a finished skin into
 `skins/<id>/` only when it should ship.
 
 `skins/<id>/app.ico` and `app.png` are the character portrait for that theme.
-Appearance chips and a newly created desktop shortcut use that portrait.
-The quota-bubble emblem (`bubbleDecoration`: PCB, beret, paw) is reused in
-the right-click menu and Settings titlebar so those corners match the mark
-above the usage panel.
+Appearance cards, the Settings title bar, and new desktop shortcuts use this
+portrait. The panel emblem (`bubbleDecoration`) stays decorative and
+can be disabled independently.
+
+Use `displayNames` with `zh-CN` and `en` keys to localize the appearance card,
+active appearance label, and switch feedback. Existing manifests continue to
+work with `displayName` as a fallback.

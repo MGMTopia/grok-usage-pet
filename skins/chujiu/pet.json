@@ -1,6 +1,7 @@
 {
   "id": "chujiu",
   "displayName": "布偶猫初九",
+  "displayNames": { "zh-CN": "布偶猫初九", "en": "Chujiu the Ragdoll" },
   "description": "以原始 canonical-base 为造型母版、由真实照片校准身份与体态的高还原像素布偶猫初九，保留慵懒趴卧、侧身翻滚与奶油色胸毛特征。",
   "spritesheetPath": "spritesheet.webp",
   "icon": "app.ico",
@@ -14,6 +15,7 @@
     "tipStyle": "rounded",
     "decoration": "none",
     "bubbleDecoration": "paw",
+    "clockStyle": "paw",
     "bubbleFill": "#F7EBDD",
     "bubbleOutline": "#A77C60",
     "bubbleShadow": "#D6BFAA",

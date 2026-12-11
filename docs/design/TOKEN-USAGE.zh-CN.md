@@ -16,6 +16,7 @@
 - 读取 Grok Build 已落盘的逐轮 Token 和美元金额。报表默认显示全部已有花费历史，单独标记金额缺失的轮次。
 - 在「设置 → 用量 → 导入 Cursor 用量 CSV」选择 Cursor Usage 导出的文件，可查看 Cost 列金额。桌宠离线读取选定文件，只保存按 UTC 日期汇总的金额与计数。每次导入替换上一份，避免导入重叠区间时重复累计。金额遵循 Cursor 导出的统计口径，适用范围以所选文件为准。没有数值的记录单列，导入不影响 Token 统计和预算。
 - Cursor 桌面采集由用户单独开启。独立的本地 `stop` Hook 只保存数值、模型和项目标签，使用摘要去重，不改自启 Hook。
+- 小窗口和报表按 Grok Build 展示桌面与终端 Token，展开后查看各来源。桌面 Hook 只提供 Token。终端逐轮金额与旧 Cursor CSV 的金额缺少共享标识，在界面中各自展示，避免将可能重叠的金额相加。Token 去重使用各自的来源标识。
 - 按小时汇总并长期保存在本机；在气泡里给出今日概况，在本地 HTML 报表里给出详细分析。
 - 分阶段提供日界线设置、CSV 导出、每日预算提醒和费用估算。
 
@@ -117,6 +118,8 @@ class Collector(Protocol):
 ### 4.2 存储
 
 位置：`%LOCALAPPDATA%\GrokUsagePet\token_ledger.sqlite`（与现有数据目录一致，跟随 `fetch_usage.app_data_name()` 的跨平台规则）。
+
+版本与升级（2026-12-11 起）：数据库用 `PRAGMA user_version` 记录结构版本，当前为 1（v0.4.0–v0.4.2 未写版本，视为 0，打开时自动升级）。结构只能“只增不改”：新增表或索引并配套迁移，不改名、不删除、也不给已有表加列，因为更新失败回滚后的旧版本仍会读取这些表；版本号只升不降。文件无法读取时移到 `token_ledger.sqlite.corrupt-<时间>`（保留最近两份），并从命令行日志重新扫描重建；数据库被占用不算损坏。规则见 [DEVELOPMENT.md](../DEVELOPMENT.md#upgrade-safety)，由 `tests/test_upgrade_safety.py` 守护。
 
 ```sql
 -- 每个会话文件的读取进度

@@ -28,17 +28,21 @@ else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import fetch_usage as fu
+import first_run
 import cursor_hooks
 import local_usage_sources
 import skin_catalog
 import app_update
 import info_modules
+import quota_panel
 import clock_module
+import clock_panel
 import ui_kit
 import ui_tokens
 import usage_budget
 import usage_pricing
 import usage_stats
+import window_geometry
 from token_ledger import usage_day
 from localization import LANGUAGE_NAMES, SUPPORTED_LANGUAGES, normalize_language, tr
 from app_version import APP_DISPLAY_NAME, APP_VERSION, INSTALL_MARKER_NAME, INSTALL_MARKER_VALUE
@@ -59,7 +63,6 @@ from pet_view_model import (
     POOL_META,
     QUOTA_FAQ_URL,
     build_pools,
-    format_pool_pct,
     pool_remainings,
     pool_tip_lines,
     remaining_bar_level,
@@ -88,7 +91,8 @@ _ALPHA_HARD_LUT = bytes(255 if value >= 96 else 0 for value in range(256))
 _ALPHA_SOFT_LUT = bytes(0 if value < 16 else value for value in range(256))
 REFRESH_MS = 60_000
 TICK_MS = 40
-USAGE_ACTIONS = ("usage:report", "usage:budget_mute")
+USAGE_ACTIONS = ("usage:report", "usage:budget_mute", "usage:grok_details")
+GROK_DETAILS_H = 88
 MAX_ANIM_ELAPSED_MS = 250
 LOOK_SECTORS = 16
 LOOK_STEP_DEGREES = 360.0 / LOOK_SECTORS
@@ -243,6 +247,7 @@ _THEME_COLOR_KEYS = {
     "tipText": "tip_text",
     "spinner": "spinner",
     "accent": "accent",
+    "accentFill": "accent_fill",
     "inner": "inner",
     "settingsBackground": "settings_bg",
     "settingsForeground": "settings_fg",
@@ -256,7 +261,8 @@ _THEME_ENUM_KEYS = {
     "barStyle": ("bar_style", {"rounded", "square"}),
     "tipStyle": ("tip_style", {"rounded", "square"}),
     "decoration": ("decoration", {"none", "bow", "circuit"}),
-    "bubbleDecoration": ("bubble_decoration", {"none", "bow", "circuit", "paw", "beret", "pcb"}),
+    "bubbleDecoration": ("bubble_decoration", {"none", "bow", "circuit", "paw", "beret", "pcb", "crt"}),
+    "clockStyle": ("clock_style", {"plain", "circuit", "bow", "crt", "paw"}),
 }
 _SESSION_LAYOUT_KEYS = SESSION_LAYOUT_KEYS
 _ACTIVE_STYLE: dict | None = None
@@ -542,8 +548,11 @@ def resolve_theme(theme: object) -> dict:
         if isinstance(raw, str) and raw in allowed:
             resolved[style_key] = raw
     bubble_mark = payload.get("bubbleDecoration")
-    if not isinstance(bubble_mark, str) or bubble_mark not in {"none", "bow", "circuit", "paw", "beret", "pcb"}:
+    if not isinstance(bubble_mark, str) or bubble_mark not in _THEME_ENUM_KEYS["bubbleDecoration"][1]:
         resolved["bubble_decoration"] = resolved["decoration"]
+    clock = payload.get("clockStyle")
+    if not isinstance(clock, str) or clock not in _THEME_ENUM_KEYS["clockStyle"][1]:
+        resolved["clock_style"] = resolved["decoration"] if resolved["decoration"] in {"circuit", "bow"} else "plain"
     for json_key, style_key in _THEME_COLOR_KEYS.items():
         parsed = _parse_hex_color(payload.get(json_key))
         if parsed is not None:
@@ -563,8 +572,23 @@ def _hex_rgb(value: str) -> tuple[int, int, int]:
 
 
 def bubble_decoration_ops(mark: str, ui: dict) -> list[dict]:
-    """Canvas ops for the quota-bubble emblem, centered at (0, 0)."""
-    kind = mark if mark in {"bow", "circuit", "paw", "beret", "pcb"} else "none"
+    """Canvas ops for the panel emblem, centered at the bubble's top edge."""
+    kind = mark
+    if kind == "crt":
+        edge = ui["pct"]
+        case = ui["bar_track"]
+        screen = ui["tip_fill"]
+        signal = ui["tip_outline"]
+        return [
+            {"op": "polygon", "xy": (-16, -14, -13, -17, 12, -17, 16, -13, 16, -2, 13, 1, -13, 1, -16, -2),
+             "fill": case, "outline": edge, "width": 1},
+            {"op": "rect", "xy": (-12, -13, 7, -3), "fill": screen, "outline": edge, "width": 1},
+            {"op": "line", "xy": (-8, -10, -5, -8, -8, -6), "fill": signal, "width": 1},
+            {"op": "line", "xy": (-3, -6, 2, -6), "fill": signal, "width": 1},
+            {"op": "line", "xy": (10, -11, 13, -11), "fill": edge, "width": 1},
+            {"op": "rect", "xy": (11, -7, 13, -5), "fill": ui["accent"], "outline": "", "width": 0},
+            {"op": "line", "xy": (-9, 2, 9, 2), "fill": edge, "width": 1},
+        ]
     if kind == "bow":
         red = ui.get("accent", "#c94b4b")
         edge = _blend_hex(red, "#000000", 0.25)
@@ -596,13 +620,14 @@ def bubble_decoration_ops(mark: str, ui: dict) -> list[dict]:
     if kind == "beret":
         ivory = "#FCF9FD"
         fold = "#EAE3EE"
-        underside = _blend_hex(ui["label"], ui["bubble_outline"], 0.45)
+        edge = ui.get("accent_fill", ui["label"])
+        underside = _blend_hex(edge, ui["bubble_outline"], 0.45)
         return [
             {
                 "op": "polygon",
                 "xy": (-18, 2, -8, -3, 9, -1, 19, 5, 13, 8, -8, 8),
                 "fill": underside,
-                "outline": ui["label"],
+                "outline": edge,
                 "width": 1,
                 "smooth": True,
             },
@@ -610,7 +635,7 @@ def bubble_decoration_ops(mark: str, ui: dict) -> list[dict]:
                 "op": "polygon",
                 "xy": (-23, 2, -24, -8, -15, -16, 2, -19, 18, -13, 22, -4, 17, 2, 6, -2, -8, -2, -18, 5),
                 "fill": ivory,
-                "outline": ui["label"],
+                "outline": edge,
                 "width": 2,
                 "smooth": True,
             },
@@ -812,7 +837,7 @@ def claim_singleton() -> bool:
     if LOCK_FILE.exists():
         try:
             old = int(LOCK_FILE.read_text(encoding="utf-8").strip() or "0")
-        except ValueError:
+        except (OSError, ValueError):
             old = 0
         if old and old != os.getpid() and pid_running(old):
             RAISE_FILE.write_text("1", encoding="utf-8")
@@ -826,7 +851,9 @@ def load_state() -> dict:
     if STATE_FILE.exists():
         try:
             loaded = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
+            # ValueError also covers UnicodeDecodeError from a half-written or
+            # binary file; a broken settings file must never stop the pet starting.
             loaded = {}
         if isinstance(loaded, dict):
             raw = loaded
@@ -1051,7 +1078,7 @@ def install_hook() -> Path:
     if HOOK_FILE.exists():
         try:
             existing = json.loads(HOOK_FILE.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             raise RuntimeError("Grok hook 配置无法读取，未作修改") from exc
         if not _is_our_grok_hook_payload(existing, command):
             raise RuntimeError("Grok hook 路径已被其他配置使用，未作修改")
@@ -1096,7 +1123,7 @@ def uninstall_hook() -> None:
         return
     try:
         payload = json.loads(HOOK_FILE.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         raise RuntimeError("Grok hook 配置无法读取，未作修改") from exc
     if not _is_our_grok_hook_payload(payload):
         raise RuntimeError("Grok hook 不属于本程序，未作修改")
@@ -1149,7 +1176,7 @@ def grok_autostart_on() -> bool:
         return False
     try:
         return _is_our_grok_hook_payload(json.loads(HOOK_FILE.read_text(encoding="utf-8")))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return False
 
 
@@ -1900,6 +1927,7 @@ def pointer_over_pet_content(
 class UsagePet:
     def __init__(self, *, preview_snapshot: dict | None = None, auto_close_ms: int | None = None) -> None:
         self._preview_mode = preview_snapshot is not None
+        self._onboarding_pending = not self._preview_mode and not STATE_FILE.exists()
         self.snap: dict | None = preview_snapshot
         self.error: str | None = None
         self._quota_cached = False
@@ -1920,6 +1948,8 @@ class UsagePet:
         elif "enabled" not in self.usage_state:
             self.usage_state["enabled"] = self._usage.detected()
         self._usage_view = None
+        self._grok_details_open = False
+        self._grok_details_compact = False
         self._usage_error = False
         self._usage_due = 0.0
         self._usage_requested_day = self.usage_state["day_start"]
@@ -1929,7 +1959,8 @@ class UsagePet:
         self._usage_budget_notice = None
         self._usage_report_due = False
         self._usage_report_options = None
-        self._usage_focus = None
+        self._panel_focus = None
+        self._keyboard_tip = None
         self._usage_theme_cache = None
         self._hover_since = 0.0
         self._modules = info_modules.default_host(self._usage)
@@ -2020,10 +2051,11 @@ class UsagePet:
             self.root.bind(seq, fn)
 
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
-        self.canvas.bind("<Tab>", self._usage_tab_key)
-        self.canvas.bind("<Shift-Tab>", lambda event: self._usage_tab_key(event, backwards=True))
-        self.canvas.bind("<Return>", self._usage_activate_key)
-        self.canvas.bind("<space>", self._usage_activate_key)
+        self.canvas.bind("<Tab>", self._panel_tab_key)
+        self.canvas.bind("<Shift-Tab>", lambda event: self._panel_tab_key(event, backwards=True))
+        self.canvas.bind("<Return>", self._panel_activate_key)
+        self.canvas.bind("<space>", self._panel_activate_key)
+        self.canvas.bind("<Escape>", self._close_panel_tip)
         self._load_sprites()
         self._play_oneshot("waving")
         self._note_activity()
@@ -2035,23 +2067,99 @@ class UsagePet:
         self.root.geometry(self._geom)
         self.root.after(100, self._poll_fetch_results)
         self.root.after(100, self._poll_update_results)
-        if not self._preview_mode:
-            self.root.after(12_000, self._auto_check_update)
         if self._preview_mode:
             if auto_close_ms is not None:
                 self.root.after(max(500, auto_close_ms), self.quit)
+        elif self._onboarding_pending:
+            self.root.after_idle(self._show_first_run)
         else:
-            self.refresh_now()
-            self.root.after(100, self._poll_usage)
+            self._start_panel_refreshes()
         self.root.after(TICK_MS, self.animate)
         self.root.after(400, self.watch_raise)
         self.root.after(200, self._force_front)
         self.root.after(700, self._arm_hover)
 
+    def _start_panel_refreshes(self) -> None:
+        self.refresh_now()
+        self.root.after(100, self._poll_usage)
+        self.root.after(12_000, self._auto_check_update)
+
+    def _show_first_run(self, choices=None) -> None:
+        defaults = {
+            "quota": quota_sources_enabled(self.enabled),
+            "usage": self.usage_state["enabled"],
+            "clock": any(self.clock_enabled.values()),
+        }
+        lang = self.language
+        title = tr(lang, "first_run.title", "设置桌面宠物")
+        dlg, body, skin = self._themed_dialog(title)
+        self._onboarding_dialog = dlg
+        colors = skin.colors
+        bg = colors["surface_inner"]
+        detected = first_run.detected_tools()
+        detection = (tr(lang, "first_run.detected", "本机检测到：{tools}", tools=", ".join(detected))
+                     if detected else tr(lang, "first_run.no_tools", "未检测到支持的工具，仍可选择显示的板块。"))
+        for message in (detection, tr(lang, "first_run.choose", "选择桌宠要显示的板块。")):
+            label = tk.Label(body, text=message, bg=bg, fg=colors["text_inner"], font=skin.font("body"),
+                             justify="left", anchor="w", wraplength=280)
+            label.pack(fill="x", pady=(0, 8))
+            label.bind("<Configure>", lambda event, widget=label: widget.configure(wraplength=max(1, event.width - 4)))
+
+        def set_language(selected: str) -> None:
+            if selected != self.language:
+                self.language = selected
+                next_choices = {key: var.get() for key, var in variables.items()}
+                dlg.destroy()
+                self._show_first_run(next_choices)
+
+        languages = [(key, LANGUAGE_NAMES[key]) for key in SUPPORTED_LANGUAGES]
+        ui_kit.settings_select(body, skin, lang, languages, set_language).pack(fill="x", pady=(0, 8))
+        variables = {}
+        for key, label in (
+            ("quota", "额度 · 使用现有登录并联网查询"),
+            ("usage", "Token 用量 · 读取本机用量记录"),
+            ("clock", "时钟 · 显示时间和计时工具"),
+        ):
+            var = tk.BooleanVar(dlg, value=(choices or defaults)[key])
+            variables[key] = var
+            ui_kit.settings_switch(body, skin, tr(lang, f"first_run.{key}", label), var, lambda: None,
+                                   round_rect=canvas_round_rect)
+
+        def finish(apply: bool) -> None:
+            if not self._onboarding_pending:
+                return
+            if apply:
+                if not variables["quota"].get():
+                    self.enabled.update(dict.fromkeys(self.enabled, False))
+                if not variables["clock"].get():
+                    self.clock_enabled.update(dict.fromkeys(self.clock_enabled, False))
+                self.usage_state["enabled"] = variables["usage"].get()
+            self.persist()
+            self._onboarding_pending = False
+            dlg.destroy()
+            self._rebuild_menu()
+            self._apply_layout()
+            self.draw()
+            self._start_panel_refreshes()
+
+        ui_kit.settings_button(body, skin, tr(lang, "first_run.apply", "应用选择"),
+                               lambda: finish(True), primary=True).pack(fill="x", pady=(8, 4))
+        skip = ui_kit.settings_button(body, skin, tr(lang, "first_run.skip", "保留默认设置"), lambda: finish(False))
+        skip.pack(fill="x")
+        dlg._theme_close_action = lambda: finish(False)
+        dlg.protocol("WM_DELETE_WINDOW", dlg._theme_close_action)
+        self._place_themed_window(dlg, self.root)
+        dlg.grab_set()
+        skip.focus_force()
+
     def _arm_hover(self) -> None:
         self._hover_armed = True
 
     def _force_front(self) -> None:
+        guide = getattr(self, "_onboarding_dialog", None)
+        if getattr(self, "_onboarding_pending", False) and guide is not None and guide.winfo_exists():
+            guide.lift()
+            return
         self.root.deiconify()
         self.root.geometry(self._geom)
         self.root.lift()
@@ -2149,6 +2257,7 @@ class UsagePet:
         return bool(
             (getattr(self, "pinned", False) or getattr(self, "_hover_open", False))
             and self.available_panels()
+            and not getattr(self, "_compact_display", False)
         )
 
     def _layout_metrics(self) -> tuple[int, int, int]:
@@ -2165,18 +2274,18 @@ class UsagePet:
             ) + extra
         elif panel == "usage":
             bubble_h = ui["bubble_top"] + (clock_module.PANEL_TAB_H if tabs else 0) + 246 + 20 * int(self.usage_state.get("estimate_cost", False)) + extra
+            if getattr(self, "_grok_details_open", False) and not self._grok_details_compact:
+                bubble_h += GROK_DETAILS_H
         else:
             rows = self.visible_rows()
             tab_h = clock_module.PANEL_TAB_H if tabs else 0
             bubble_h = ui["bubble_top"] + tab_h + len(rows) * ui["row_h"] + extra
-        win_w = max(320, ui["bubble_w"]) if panel == "usage" else ui["bubble_w"]
-        return win_w, bubble_h + SPRITE_H, bubble_h
+        return max(ui_tokens.PANEL_WIDTH, ui["bubble_w"]), bubble_h + SPRITE_H, bubble_h
 
     def _clamp_pos(self, x: int, y: int, w: int, h: int) -> tuple[int, int]:
-        sw = self.root.winfo_screenwidth()
-        sh = self.root.winfo_screenheight()
-        x = max(-w + 40, min(x, sw - 40))
-        y = max(-h + 40, min(y, sh - 40))
+        area = window_geometry.work_area(self.root, x + w // 2, y + h // 2)
+        x = max(area.left - w + 40, min(x, area.right - 40))
+        y = max(area.top - h + 40, min(y, area.bottom - 40))
         return x, y
 
     def _collapsed_origin(self) -> tuple[int, int]:
@@ -2227,45 +2336,55 @@ class UsagePet:
     def _apply_layout(self, initial: bool = False) -> None:
         if getattr(self, "_layout_busy", False):
             return
+        self._compact_display = False
+        self._grok_details_compact = False
         win_w, win_h, sprite_y = self._layout_metrics()
-        if (
-            not initial
-            and win_w == self._win_w
-            and win_h == self._win_h
-            and sprite_y == self._sprite_y
-        ):
-            return
         try:
             old_x = self.root.winfo_x()
             old_y = self.root.winfo_y()
         except tk.TclError:
             old_x, old_y = 48, 48
         old_cx = old_x + self._win_w // 2
-        new_x = old_cx - win_w // 2
-        new_y = old_y + self._sprite_y - sprite_y
+        initial_pos = None
         if initial:
             st = load_state()
             sx, sy = st.get("x"), st.get("y")
-            if isinstance(sx, int) and isinstance(sy, int):
-                new_x, new_y = sx, sy
+            initial_pos = (sx, sy) if isinstance(sx, int) and isinstance(sy, int) else (48, 48)
+        if sprite_y:
+            anchor = ((initial_pos[0] + SPRITE_W // 2, initial_pos[1] + SPRITE_H // 2) if initial_pos
+                      else (old_cx, old_y + self._sprite_y + SPRITE_H // 2))
+            area = window_geometry.work_area(self.root, *anchor)
+            if (self.active_panel() == "usage" and getattr(self, "_grok_details_open", False)
+                    and sprite_y + 52 > area.height):
+                self._grok_details_compact = True
+                win_w, win_h, sprite_y = self._layout_metrics()
+            if area.width < ui_tokens.PANEL_MIN_WIDTH or sprite_y + 52 > area.height:
+                self._compact_display = True
+                win_w, win_h, sprite_y = SPRITE_W, SPRITE_H, 0
             else:
-                new_x, new_y = 48, 48
-            sw = self.root.winfo_screenwidth()
-            sh = self.root.winfo_screenheight()
-            new_x = max(0, min(new_x, max(0, sw - win_w)))
-            new_y = max(0, min(new_y, max(0, sh - win_h)))
+                win_w = min(win_w, area.width)
+        if (not initial and not self._compact_display and
+                (win_w, win_h, sprite_y) == (self._win_w, self._win_h, self._sprite_y)):
+            return
+        new_x = old_cx - win_w // 2
+        new_y = old_y + self._sprite_y - sprite_y
+        if initial_pos is not None or self._compact_display:
+            if initial_pos is not None:
+                new_x, new_y = initial_pos
+            area = window_geometry.work_area(self.root, new_x + win_w // 2, new_y + win_h // 2)
+            new_x, new_y = area.position(new_x, new_y, win_w, win_h)
+            if (not initial and (new_x, new_y) == (old_x, old_y) and
+                    (win_w, win_h, sprite_y) == (self._win_w, self._win_h, self._sprite_y)):
+                return
+        elif sprite_y:
+            new_x, new_y = area.position(new_x, new_y, win_w, win_h)
         else:
             new_x, new_y = self._clamp_pos(new_x, new_y, win_w, win_h)
-            if sprite_y and self.active_panel() == "usage":
-                sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-                if 0 <= old_cx < sw and 0 <= old_y + self._sprite_y < sh:
-                    new_x = max(0, min(new_x, max(0, sw - win_w)))
-                    new_y = max(0, min(new_y, max(0, sh - win_h)))
         self._layout_busy = True
         previous_alpha = self._begin_layout_repaint(initial=initial)
         try:
             self._win_w, self._win_h, self._sprite_y = win_w, win_h, sprite_y
-            self._geom = f"{win_w}x{win_h}+{new_x}+{new_y}"
+            self._geom = window_geometry.geometry(win_w, win_h, new_x, new_y)
             self.canvas.config(width=win_w, height=win_h)
             self.root.geometry(self._geom)
             self._apply_chrome()
@@ -2486,11 +2605,22 @@ class UsagePet:
             self._hover = "pet"
             self.draw()
             return
+        self._keyboard_tip = None
         target = self._hit_target(event.x, event.y)
         if target != self._hover:
             self._hover = target
             self._hover_since = time.monotonic()
             self.draw()
+            if self._is_tooltip_target(target):
+                self.root.after(ui_tokens.TOOLTIP_MS, self._redraw_hover_tip, self._hover_since)
+
+    def _redraw_hover_tip(self, started: float) -> None:
+        if not self._closing and self._hover_since == started and self._is_tooltip_target(self._hover):
+            self.draw()
+
+    @staticmethod
+    def _is_tooltip_target(key: str | None) -> bool:
+        return key in BUBBLE_ROWS or bool(key and key.startswith(("tmr_", "tab:", "usage:")))
 
     def on_leave(self, event) -> None:
         if self._pointer_over_content():
@@ -2544,15 +2674,6 @@ class UsagePet:
         for key, x0, y0, x1, y1 in getattr(self, "_panel_hits", []):
             if x0 <= x <= x1 and y0 <= y <= y1:
                 return key
-        if self.bars_visible() and self.active_panel() == "quota":
-            ui = style()
-            rows = self.visible_rows()
-            tabs = len(self.available_panels()) > 1
-            origin = ui["bubble_top"] + (clock_module.PANEL_TAB_H if tabs else 0)
-            for i, key in enumerate(rows):
-                top = origin + i * ui["row_h"]
-                if top <= y < top + ui["row_h"]:
-                    return key
         x0, y0, x1, y1 = self._sprite_box
         if x0 <= x < x1 and y0 <= y < y1:
             return "pet"
@@ -2562,10 +2683,11 @@ class UsagePet:
         self._note_activity()
         self._press_root = (event.x_root, event.y_root)
         self._press_hit = self._hit_target(event.x, event.y)
-        if "usage" in self.available_panels():
+        if self.available_panels():
             self.canvas.focus_set()
-            key = self._press_hit or ""
-            self._usage_focus = key if key.startswith("tab:") or key in USAGE_ACTIONS else None
+            self._keyboard_tip = None
+            key = self._press_hit
+            self._panel_focus = key if self._panel_key_enabled(key) else None
         self._drag = (event.x_root, event.y_root, self.root.winfo_x(), self.root.winfo_y())
         self._last_drag_x = event.x_root
         self._drag_dx = 0
@@ -2581,7 +2703,7 @@ class UsagePet:
         self._last_drag_x = event.x_root
         new_x = wx + (event.x_root - sx)
         new_y = wy + (event.y_root - sy)
-        self._geom = f"{self._win_w}x{self._win_h}+{new_x}+{new_y}"
+        self._geom = window_geometry.geometry(self._win_w, self._win_h, new_x, new_y)
         self.root.geometry(f"+{new_x}+{new_y}")
 
     def on_release(self, event) -> None:
@@ -2594,35 +2716,9 @@ class UsagePet:
         if press is not None:
             dx = event.x_root - press[0]
             dy = event.y_root - press[1]
-            if dx * dx + dy * dy <= 36:
-                if str(hit or "").startswith("tab:"):
-                    self._set_info_panel(hit.split(":")[1])
-                    return
-                if hit == "usage:report":
-                    self._open_usage_report()
-                    return
-                if hit == "usage:budget_mute":
-                    self._toggle_usage_budget_mute()
-                    return
-                if hit == "tmr_toggle":
-                    self._toggle_timer()
-                    return
-                if hit == "tmr_reset":
-                    self._reset_timer()
-                    return
-                if hit == "tmr_mode_stopwatch":
-                    self._set_timer_mode("stopwatch")
-                    return
-                if hit == "tmr_mode_countdown":
-                    self._set_timer_mode("countdown")
-                    return
-                if str(hit or "").startswith("tmr_preset_"):
-                    try:
-                        minutes = int(str(hit).split("_")[-1])
-                    except ValueError:
-                        minutes = 5
-                    self._set_countdown_minutes(minutes)
-                    return
+            if dx * dx + dy * dy <= 36 and self._run_panel_action(hit):
+                return
+        self._apply_layout()
         self.persist()
 
     def on_double(self, event) -> None:
@@ -2635,6 +2731,7 @@ class UsagePet:
         self._note_activity()
         available = self.available_panels()
         self.info_panel = clamp_info_panel(panel, available)
+        self._keyboard_tip = None
         if self.info_panel == "usage":
             self._refresh_usage()
         self.persist()
@@ -2676,6 +2773,8 @@ class UsagePet:
                 )
             if "usage" in available and self.active_panel() != "usage":
                 add(_t("menu.to_usage", "切换到用量"), lambda: self._set_info_panel("usage"))
+            if "usage" in available:
+                add(_t("menu.open_usage_report", "打开用量报表"), self._open_usage_report)
             if getattr(self, "clock_enabled", {}).get("timer") and self.active_panel() == "clock":
                 state = clock_module.normalize_clock_state(getattr(self, "clock_state", {}))
                 running = bool(state.get("timer_running"))
@@ -2691,11 +2790,12 @@ class UsagePet:
             add(_t("menu.exit", "退出宠物"), self.quit, "danger")
             self._menu_items = items
             ui = style()
+            colors = ui_tokens.theme(ui).colors
             menu.configure(
-                bg=ui.get("inner", ui["settings_bg"]),
-                fg=ui["settings_text"],
-                activebackground=ui["accent"],
-                activeforeground="#10243A" if ui.get("decoration") == "circuit" else "#ffffff",
+                bg=colors["surface_inner"],
+                fg=colors["text_inner"],
+                activebackground=colors["accent_fill"],
+                activeforeground=colors["accent_text"],
                 font=ui["font_ui"],
                 bd=0,
                 relief="flat",
@@ -2703,12 +2803,16 @@ class UsagePet:
         except tk.TclError:
             return
 
-    def _dismiss_context_menu(self, _event=None) -> None:
+    def _dismiss_context_menu(self, _event=None, *, restore_focus: bool = True) -> None:
         popup = getattr(self, "_context_menu", None)
         self._context_menu = None
         if popup is not None:
             try:
+                focused = popup.focus_displayof()
+                return_to = popup._previous_focus if focused is not None and focused.winfo_toplevel() == popup else None
                 popup.destroy()
+                if restore_focus and return_to is not None and not getattr(self, "_closing", False):
+                    self.root.after_idle(lambda: return_to.focus_force() if return_to.winfo_exists() else None)
             except tk.TclError:
                 pass
         if popup is not None and not getattr(self, "_closing", False) and not getattr(self, "pinned", False):
@@ -2721,73 +2825,54 @@ class UsagePet:
         if not getattr(self, "_menu_items", None) or not hasattr(getattr(self, "root", None), "winfo_screenwidth"):
             return False
         self._dismiss_context_menu()
-        ui = style()
-        card_bg = ui.get("inner", ui["settings_bg"])
-        accent = ui.get("accent", "#c94b4b")
-        accent_text = "#10243A" if ui.get("decoration") == "circuit" else "#ffffff"
+        skin = ui_tokens.theme(style())
+        colors = skin.colors
         popup = tk.Toplevel(self.root)
+        popup._previous_focus = self.root.focus_get() or self.canvas
         self._context_menu = popup
         popup.withdraw()
         popup.overrideredirect(True)
         popup.attributes("-topmost", True)
-        popup.configure(bg=ui["bubble_outline"])
-        shell = tk.Frame(popup, bg=card_bg, highlightbackground=ui["bubble_outline"], highlightthickness=1, bd=0)
-        shell.pack(fill="both", expand=True, padx=1, pady=1)
-        header = tk.Frame(shell, bg=ui["bubble_fill"])
+        shell = tk.Frame(popup, bg=colors["surface_inner"], highlightbackground=colors["outline"], highlightthickness=1)
+        shell.pack(fill="both", expand=True)
+        header = tk.Frame(shell, bg=colors["surface"])
         header.pack(fill="x")
-        self._theme_decoration_mark(header, ui, bg=ui["bubble_fill"], width=52, height=28).pack(side="left", padx=(6, 0), pady=2)
-        tk.Label(header, text=tr(self.language, "menu.title", "宠物菜单"), bg=ui["bubble_fill"], fg=ui.get("pct") or ui["settings_text"], font=ui["font_title"], anchor="w", padx=9, pady=6).pack(side="left", fill="x", expand=True)
-        tk.Frame(shell, height=2, bg=accent).pack(fill="x")
-        body = tk.Frame(shell, bg=card_bg)
-        body.pack(fill="both", expand=True, padx=6, pady=6)
-        buttons: list[tk.Button] = []
+        logo = self._skin_icon_photo(self.skin_id, 28)
+        tk.Label(header, image=logo or "", bg=colors["surface"]).pack(side="left", padx=8, pady=4)
+        tk.Label(header, text=tr(self.language, "menu.title", "宠物菜单"), bg=colors["surface"],
+                 fg=colors["text_strong"], font=skin.font("title"), anchor="w").pack(side="left", fill="x", expand=True)
+        area = window_geometry.work_area(popup, x, y)
+        viewport, body = ui_kit.scrollable(shell, popup, skin, width=240, height=1, background=colors["surface_inner"])
+        buttons = []
 
         def run(command) -> None:
-            self._dismiss_context_menu()
+            self._dismiss_context_menu(restore_focus=False)
             command()
 
         for kind, label, command, role in self._menu_items:
             if kind == "separator":
-                tk.Frame(body, height=1, bg=ui["bubble_outline"]).pack(fill="x", padx=5, pady=5)
+                tk.Frame(body, height=1, bg=colors["outline"]).pack(fill="x", padx=8, pady=4)
                 continue
-            danger = role == "danger"
-            primary = role == "primary"
-            normal_bg = accent if primary else card_bg
-            normal_fg = accent_text if primary else ((ui.get("bar_low") or "#ff6b6b") if danger else ui["settings_text"])
-            button = tk.Button(
-                body,
-                text=label,
-                command=lambda action=command: run(action),
-                bg=normal_bg,
-                fg=normal_fg,
-                activebackground=ui.get("settings_select", ui["bar_track"]),
-                activeforeground=ui["settings_text"],
-                font=ui["font_ui"],
-                anchor="w",
-                relief="flat",
-                bd=0,
-                highlightthickness=0,
-                padx=12,
-                pady=6,
-                cursor="hand2",
-                takefocus=True,
-            )
-            button.pack(fill="x", pady=1)
-            button.bind("<Enter>", lambda _e, b=button: b.configure(bg=ui.get("settings_select", ui["bar_track"]), fg=ui["settings_text"]))
-            button.bind("<Leave>", lambda _e, b=button, bg=normal_bg, fg=normal_fg: b.configure(bg=bg, fg=fg))
+            button = ui_kit.settings_button(body, skin, label, lambda action=command: run(action),
+                                            primary=role == "primary", danger=role == "danger",
+                                            anchor="w", justify="left", wraplength=max(72, min(216, area.width - 56)))
+            button.pack(fill="x", padx=4, pady=1)
             buttons.append(button)
         popup.bind("<Escape>", self._dismiss_context_menu)
-        popup.bind("<FocusOut>", lambda _e: popup.after(80, lambda: self._dismiss_context_menu() if popup.winfo_exists() and popup.focus_get() is None else None))
+        def dismiss_without_focus():
+            if self._context_menu is popup and popup.focus_get() is None:
+                self._dismiss_context_menu()
+
+        popup.bind("<FocusOut>", lambda _e=None: popup.after(80, dismiss_without_focus))
         popup.update_idletasks()
-        width, height = max(238, popup.winfo_reqwidth()), popup.winfo_reqheight()
-        screen_w, screen_h = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        px = max(4, min(int(x), screen_w - width - 4))
-        py = max(4, min(int(y), screen_h - height - 4))
-        popup.geometry(f"{width}x{height}+{px}+{py}")
+        viewport.configure(height=max(1, min(body.winfo_reqheight(), area.height - header.winfo_reqheight() - 2)))
+        popup.update_idletasks()
+        width, height, px, py = area.fit(x, y, popup.winfo_reqwidth(), popup.winfo_reqheight())
+        popup.geometry(window_geometry.geometry(width, height, px, py))
         popup.deiconify()
         popup.lift()
         if buttons:
-            buttons[0].focus_set()
+            buttons[0].focus_force()
         return True
 
     def _toggle_timer(self) -> None:
@@ -2844,41 +2929,38 @@ class UsagePet:
 
     def _themed_dialog(self, title: str, *, parent=None, urgent: bool = False):
         ui = style()
+        skin = ui_tokens.theme(ui)
+        colors = skin.colors
         owner = parent or self.root
+        previous_focus = owner.focus_get()
         dlg = tk.Toplevel(owner)
+        dlg.withdraw()
         dlg.title(title)
         dlg.attributes("-topmost", True)
         dlg.resizable(False, False)
         self._apply_app_icon(dlg)
-        content = self._themed_window_frame(dlg, title, urgent=urgent)
-        surface = ui.get("inner", ui["bubble_fill"])
-        card = tk.Frame(content, bg=surface, highlightbackground=ui["bubble_outline"], highlightthickness=1, bd=0)
-        card.pack(fill="both", expand=True, padx=14, pady=14)
-        body = tk.Frame(card, bg=surface)
-        body.pack(fill="both", expand=True, padx=16, pady=14)
-        return dlg, body, ui
+        content = self._themed_window_frame(dlg, title, urgent=urgent, portrait=self._skin_icon_photo(self.skin_id, 28))
+        card = tk.Frame(content, bg=colors["surface_inner"], highlightbackground=colors["outline"], highlightthickness=1)
+        card.pack(fill="both", expand=True, padx=12, pady=12)
+        viewport, page = ui_kit.scrollable(card, dlg, skin, width=332, height=1, background=colors["surface_inner"])
+        body = tk.Frame(page, bg=colors["surface_inner"])
+        body.pack(fill="x", padx=12, pady=12)
+        dlg._dialog_scroll = viewport, page
+
+        def dismiss(_event=None):
+            active = dlg.focus_displayof()
+            was_active = active is not None and active.winfo_toplevel() == dlg
+            dlg.destroy()
+            if was_active and previous_focus is not None:
+                owner.after_idle(lambda: previous_focus.focus_force() if previous_focus.winfo_exists() else None)
+
+        dlg._dismiss_notice = dismiss
+        dlg._theme_close_action = dismiss
+        dlg.protocol("WM_DELETE_WINDOW", dismiss)
+        return dlg, body, skin
 
     def _themed_dialog_button(self, parent: tk.Frame, text: str, command, *, primary: bool = False, danger: bool = False) -> tk.Button:
-        ui = style()
-        accent = (ui.get("bar_low") or ui["accent"]) if danger else ui["accent"]
-        fill = accent if primary or danger else ui.get("settings_select", ui.get("inner", ui["settings_bg"]))
-        foreground = "#ffffff" if danger else (("#10243A" if ui.get("decoration") == "circuit" else "#ffffff") if primary else ui["settings_text"])
-        return tk.Button(
-            parent,
-            text=text,
-            command=command,
-            bg=fill,
-            fg=foreground,
-            activebackground=ui.get("bar_track", fill),
-            activeforeground=ui["settings_text"],
-            font=ui["font_title"] if primary or danger else ui["font_ui"],
-            relief="flat",
-            bd=0,
-            highlightthickness=0,
-            padx=16,
-            pady=7,
-            cursor="hand2",
-        )
+        return ui_kit.settings_button(parent, ui_tokens.theme(style()), text, command, primary=primary, danger=danger)
 
     def _show_alarm_banner(self) -> None:
         if getattr(self, "_closing", False):
@@ -2893,20 +2975,20 @@ class UsagePet:
             except tk.TclError:
                 pass
         title = tr(self.language, "timer.done", "时间到")
-        dlg, body, ui = self._themed_dialog(title, urgent=True)
+        dlg, body, skin = self._themed_dialog(title, urgent=True)
         tk.Label(
             body,
             text=tr(self.language, "timer.done_body", "倒计时结束"),
-            bg=ui.get("inner", ui["settings_bg"]),
-            fg=ui.get("bar_low") or ui["accent"],
-            font=ui["font_title"],
+            bg=skin.colors["surface_inner"],
+            fg=skin.colors["danger_inner"],
+            font=skin.font("title"),
         ).pack(padx=22, pady=(16, 4))
         tk.Label(
             body,
             text=tr(self.language, "timer.done_hint", "点「关掉」或闹钟上的开始按钮即可停止。"),
-            bg=ui.get("inner", ui["settings_bg"]),
-            fg=ui["settings_text"],
-            font=ui["font_ui"],
+            bg=skin.colors["surface_inner"],
+            fg=skin.colors["text_inner"],
+            font=skin.font("body"),
             wraplength=260,
             justify="left",
         ).pack(padx=22, pady=(0, 10))
@@ -2933,7 +3015,7 @@ class UsagePet:
             return
         try:
             if dlg.winfo_exists():
-                dlg.destroy()
+                dlg._dismiss_notice()
         except tk.TclError:
             return
 
@@ -2987,7 +3069,7 @@ class UsagePet:
         self._apply_layout()
         self.draw()
 
-    def _themed_window_frame(self, win: tk.Toplevel, title: str, *, urgent: bool = False) -> tk.Frame:
+    def _themed_window_frame(self, win: tk.Toplevel, title: str, *, urgent: bool = False, portrait=None) -> tk.Frame:
         """Install draggable custom chrome derived from the active quota bubble."""
         ui = style()
         bubble = ui["bubble_fill"]
@@ -3003,26 +3085,37 @@ class UsagePet:
         titlebar = tk.Frame(border, bg=bubble, cursor="fleur")
         titlebar.pack(fill="x")
         if urgent:
-            mark_label = tk.Label(titlebar, text=mark, bg=accent, fg=mark_fg, font=(ui["font_title"][0], 12, "bold"), padx=10, pady=7, cursor="fleur")
+            mark_label = tk.Label(titlebar, text=mark, bg=accent, fg=ui_tokens.legible(mark_fg, accent),
+                                  font=(ui["font_title"][0], 12, "bold"), padx=10, pady=7, cursor="fleur")
             mark_label.pack(side="left", fill="y")
+        elif portrait is not None:
+            mark_label = tk.Label(titlebar, image=portrait, bg=bubble, bd=0, cursor="fleur")
+            mark_label.pack(side="left", padx=(8, 0), pady=4)
         else:
             mark_label = self._theme_decoration_mark(titlebar, ui, bg=bubble, cursor="fleur")
             mark_label.pack(side="left", padx=(6, 0), pady=2)
-        title_label = tk.Label(titlebar, text=title, bg=bubble, fg=title_fg, font=ui["font_title"], anchor="w", padx=10, pady=7, cursor="fleur")
+        chrome_skin = ui_tokens.theme(ui)
+        settings_skin = chrome_skin if portrait is not None else None
+        title_font = settings_skin.font("title") if settings_skin is not None else ui["font_title"]
+        title_ink = settings_skin.colors["text_strong"] if settings_skin is not None else title_fg
+        title_label = tk.Label(titlebar, text=title, bg=bubble, fg=title_ink, font=title_font, anchor="w", padx=8, pady=8, cursor="fleur")
         title_label.pack(side="left", fill="x", expand=True)
         close = tk.Button(
             titlebar,
             text="×",
             command=lambda: getattr(win, "_theme_close_action", win.destroy)(),
             bg=bubble,
-            fg=ui["settings_muted"],
-            activebackground=accent,
-            activeforeground=mark_fg,
-            font=(ui["font_title"][0], 13, "bold"),
+            fg=chrome_skin.colors["text_muted"],
+            activebackground=chrome_skin.colors["surface_inner"],
+            activeforeground=chrome_skin.colors["text_strong_inner"],
+            font=settings_skin.font("title") if settings_skin is not None else (ui["font_title"][0], 13, "bold"),
             relief="flat",
             bd=0,
-            highlightthickness=0,
-            padx=11,
+            highlightthickness=2,
+            highlightcolor=chrome_skin.colors["text_strong"],
+            highlightbackground=bubble,
+            takefocus=True,
+            padx=12,
             pady=4,
             cursor="hand2",
         )
@@ -3037,11 +3130,10 @@ class UsagePet:
             drag["x"], drag["y"] = event.x_root - win.winfo_x(), event.y_root - win.winfo_y()
 
         def move(event) -> None:
-            width, height = win.winfo_width(), win.winfo_height()
-            screen_w, screen_h = win.winfo_screenwidth(), win.winfo_screenheight()
-            x = max(0, min(event.x_root - drag["x"], screen_w - width))
-            y = max(0, min(event.y_root - drag["y"], screen_h - height))
-            win.geometry(f"+{x}+{y}")
+            area = window_geometry.work_area(win, event.x_root, event.y_root)
+            fitted = area.fit(event.x_root - drag["x"], event.y_root - drag["y"],
+                              win.winfo_reqwidth(), win.winfo_reqheight())
+            win.geometry(window_geometry.geometry(*fitted))
 
         for widget in (titlebar, mark_label, title_label):
             widget.bind("<ButtonPress-1>", start)
@@ -3049,20 +3141,26 @@ class UsagePet:
         win.bind("<Escape>", lambda _e: getattr(win, "_theme_close_action", win.destroy)())
         return content
 
-    def _place_themed_window(self, win: tk.Toplevel, parent=None) -> None:
+    def _place_themed_window(self, win: tk.Toplevel, parent=None, *, position=None, take_focus=True) -> None:
         try:
             win.update_idletasks()
             owner = parent or self._front_parent()
+            owner_x, owner_y = owner.winfo_rootx(), owner.winfo_rooty()
+            area_point = position or (owner_x + owner.winfo_width() // 2, owner_y + owner.winfo_height() // 2)
+            area = window_geometry.work_area(win, *area_point)
+            if hasattr(win, "_dialog_scroll"):
+                viewport, page = win._dialog_scroll
+                chrome = win.winfo_reqheight() - viewport.winfo_reqheight()
+                viewport.configure(height=max(1, min(page.winfo_reqheight(), area.height - chrome - 8)))
+                win.update_idletasks()
             width, height = win.winfo_reqwidth(), win.winfo_reqheight()
-            screen_w, screen_h = win.winfo_screenwidth(), win.winfo_screenheight()
-            x = owner.winfo_rootx() + max(12, (owner.winfo_width() - width) // 2)
-            y = owner.winfo_rooty() + 48
-            x = max(8, min(x, screen_w - width - 8))
-            y = max(8, min(y, screen_h - height - 8))
-            win.geometry(f"+{x}+{y}")
+            x, y = position or (owner_x + max(12, (owner.winfo_width() - width) // 2), owner_y + 48)
+            win.geometry(window_geometry.geometry(*area.fit(x, y, width, height)))
+            win.deiconify()
             win.lift()
             win.attributes("-topmost", True)
-            win.focus_force()
+            if take_focus:
+                win.focus_force()
         except tk.TclError:
             pass
 
@@ -3082,9 +3180,8 @@ class UsagePet:
         self._note_activity()
         if self._settings is not None and self._settings.winfo_exists():
             self._sync_setting_vars()
-            self._settings.deiconify()
-            self._settings.lift()
-            self._settings.focus_force()
+            point = (self._settings.winfo_rootx(), self._settings.winfo_rooty())
+            self._place_themed_window(self._settings, self.root, position=point)
             return
         ui = style()
         lang = self.language
@@ -3097,85 +3194,23 @@ class UsagePet:
         self._apply_app_icon(win)
         win.attributes("-topmost", True)
         win.resizable(False, False)
-        bg = ui["settings_bg"]
-        card_bg = ui.get("inner", "#ffffff")
-        window_content = self._themed_window_frame(win, window_title)
-        wrap = 420
+        skin = ui_tokens.theme(ui)
+        colors = skin.colors
+        bg, card_bg = colors["surface"], colors["surface_inner"]
+        portrait = self._skin_icon_photo(self.skin_id, 32) or self._skin_icon_photo(DEFAULT_SKIN_ID, 32)
+        window_content = self._themed_window_frame(win, window_title, portrait=portrait)
+        window_content.configure(bg=bg)
         self._settings_paints: list = []
-        self._skin_chips: dict[str, tk.Frame] = {}
-        self._skin_var = tk.StringVar(value=self.skin_id)
+        self._skin_chips: dict[str, tk.Button] = {}
+        self._skin_var = tk.StringVar(win, value=self.skin_id)
 
         shell = tk.Frame(window_content, bg=bg)
-        shell.pack(fill="both", expand=True, padx=18, pady=(14, 18))
+        shell.pack(fill="both", expand=True, padx=ui_tokens.SPACE[3], pady=ui_tokens.SPACE[3])
+        controls = tk.Frame(shell, bg=bg)
+        controls.pack(fill="x", pady=(0, ui_tokens.SPACE[2]))
 
-        accent = ui.get("accent", "#c94b4b")
-        select_bg = ui.get("settings_select", card_bg)
-        active_bg = ui.get("bar_track", select_bg)
-        accent_text = "#10243A" if ui.get("decoration") == "circuit" else "#ffffff"
-
-        hero = tk.Frame(
-            shell,
-            bg=card_bg,
-            highlightbackground=accent,
-            highlightcolor=accent,
-            highlightthickness=2,
-            bd=0,
-        )
-        hero.pack(fill="x", pady=(0, 12))
-        self._theme_decoration_mark(hero, ui, bg=card_bg, width=56, height=36).pack(side="left", padx=8, pady=6)
-        hero_copy = tk.Frame(hero, bg=card_bg)
-        hero_copy.pack(side="left", fill="both", expand=True, padx=12, pady=7)
-        tk.Label(hero_copy, text=_t("settings.title_short", "个性化设置"), bg=card_bg, fg=ui["settings_fg"], font=ui["font_title"], anchor="w").pack(fill="x")
-        current_skin = load_skin_spec(self.skin_id)
-        skin_name = str(current_skin.get("displayName") or self.skin_id)
-        if lang == "en" and self.skin_id == "megumi-kato":
-            skin_name = "Megumi Kato"
-        elif lang == "en" and self.skin_id == "chujiu":
-            skin_name = "Chujiu"
-        tk.Label(hero_copy, text=_t("settings.theme_active", "当前主题：{name}", name=skin_name), bg=card_bg, fg=ui["settings_muted"], font=ui["font"], anchor="w").pack(fill="x")
-
-        controls_wrap = tk.Frame(shell, bg=card_bg, highlightbackground=ui["bubble_outline"], highlightthickness=1, bd=0)
-        controls_wrap.pack(fill="x", pady=(0, 12))
-        controls = tk.Frame(controls_wrap, bg=card_bg)
-        controls.pack(fill="x", padx=12, pady=10)
-
-        def themed_dropdown(parent: tk.Frame, value: str, choices: list[tuple[str, str]], command) -> tk.Menubutton:
-            display = tk.StringVar(value=dict(choices).get(value, value) + "   ▾")
-            button = tk.Menubutton(
-                parent,
-                textvariable=display,
-                bg=select_bg,
-                fg=ui["settings_text"],
-                activebackground=active_bg,
-                activeforeground=ui["settings_text"],
-                font=ui["font_ui"],
-                relief="flat",
-                bd=0,
-                highlightthickness=1,
-                highlightbackground=ui["bubble_outline"],
-                highlightcolor=accent,
-                anchor="w",
-                padx=10,
-                pady=5,
-                cursor="hand2",
-            )
-            popup = tk.Menu(
-                button,
-                tearoff=0,
-                bg=card_bg,
-                fg=ui["settings_text"],
-                activebackground=accent,
-                activeforeground=accent_text,
-                font=ui["font_ui"],
-                bd=0,
-            )
-            for choice, label in choices:
-                def select(selected=choice, shown=label) -> None:
-                    display.set(shown + "   ▾")
-                    command(selected)
-                popup.add_command(label=label, command=select)
-            button.configure(menu=popup)
-            return button
+        def themed_dropdown(parent, value, choices, command):
+            return ui_kit.settings_select(parent, skin, value, choices, command)
 
         section_labels = {
             "appearance": _t("section.appearance", "形象"),
@@ -3190,13 +3225,19 @@ class UsagePet:
         if selected_category not in section_labels:
             selected_category = "appearance"
 
-        tk.Label(controls, text=_t("settings.language", "语言"), bg=card_bg, fg=ui["settings_muted"], font=ui["font"], anchor="w").grid(row=0, column=0, sticky="w", padx=(0, 12), pady=(0, 8))
-        tk.Label(controls, text=_t("settings.category", "设置分类"), bg=card_bg, fg=ui["settings_muted"], font=ui["font"], anchor="w").grid(row=1, column=0, sticky="w", padx=(0, 12))
+        for row, key, label in ((0, "category", "设置分类"), (1, "language", "语言")):
+            tk.Label(controls, text=_t(f"settings.{key}", label), bg=bg,
+                     fg=colors["text"], font=skin.font("body"), anchor="w").grid(
+                         row=row, column=0, sticky="w", padx=(0, 12), pady=(0, 4))
         controls.columnconfigure(1, weight=1)
+        category_box = themed_dropdown(controls, selected_category, list(section_labels.items()),
+                                       lambda selected: show_page(selected))
+        category_box.grid(row=0, column=1, sticky="ew", pady=(0, 4))
+        language_box = themed_dropdown(controls, self.language, [(key, LANGUAGE_NAMES[key]) for key in SUPPORTED_LANGUAGES],
+                                       lambda selected: change_language(selected))
+        language_box.grid(row=1, column=1, sticky="ew")
 
-        pages_host = tk.Frame(shell, bg=bg, width=440, height=330)
-        pages_host.pack(fill="both", expand=True)
-        pages_host.pack_propagate(False)
+        viewport, pages_host = ui_kit.scrollable(shell, win, skin, width=440, height=405)
         pages: dict[str, tk.Frame] = {}
         current_page: tk.Frame | None = None
 
@@ -3205,161 +3246,79 @@ class UsagePet:
             current_page = tk.Frame(pages_host, bg=bg)
             pages[key] = current_page
             title_row = tk.Frame(current_page, bg=bg)
-            title_row.pack(fill="x", pady=(2, 8))
-            tk.Frame(title_row, width=5, height=22, bg=accent).pack(side="left", padx=(0, 9))
-            tk.Label(
-                title_row,
-                text=section_labels[key],
-                bg=bg,
-                fg=ui["settings_fg"],
-                font=ui["font_title"],
-                anchor="w",
-            ).pack(side="left", fill="x", expand=True)
+            title_row.pack(fill="x", pady=(0, 8))
+            tk.Frame(title_row, width=4, height=16, bg=colors["accent"]).pack(side="left", padx=(0, 8))
+            tk.Label(title_row, text=section_labels[key], bg=bg, fg=colors["text_strong"],
+                     font=skin.font("title"), anchor="w").pack(side="left", fill="x", expand=True)
 
         def hint(text: str) -> None:
-            tk.Label(
-                current_page,
-                text=text,
-                bg=bg,
-                fg=ui["settings_muted"],
-                font=ui["font"],
-                wraplength=wrap,
-                justify="left",
-                anchor="w",
-            ).pack(fill="x", pady=(4, 0))
+            label = tk.Label(current_page, text=text, bg=bg, fg=colors["text_muted"],
+                             font=skin.font("small"), justify="left", anchor="w")
+            label.bind("<Configure>", lambda event: label.configure(wraplength=max(1, event.width - 4)))
+            label.pack(fill="x", pady=(0, 8))
 
-        def card() -> tk.Frame:
-            wrap_fr = tk.Frame(
-                current_page,
-                bg=card_bg,
-                highlightbackground=ui["bubble_outline"],
-                highlightcolor=ui["bubble_outline"],
-                highlightthickness=1,
-                bd=0,
-            )
-            wrap_fr.pack(fill="x")
-            inner = tk.Frame(wrap_fr, bg=card_bg)
-            inner.pack(fill="x", padx=12, pady=8)
+        def card(title: str = "") -> tk.Frame:
+            frame = tk.Frame(current_page, bg=card_bg, highlightbackground=colors["outline"], highlightthickness=1)
+            frame.pack(fill="x", pady=(0, 8))
+            inner = tk.Frame(frame, bg=card_bg)
+            inner.pack(fill="x", padx=12, pady=12)
+            if title:
+                tk.Label(inner, text=title, bg=card_bg, fg=colors["text_strong_inner"],
+                         font=skin.font("title"), anchor="w").pack(fill="x")
             return inner
 
-        def add_action(parent: tk.Frame, text: str, command, *, primary: bool = False, danger: bool = False) -> None:
-            fill = (ui.get("bar_low") or accent) if danger else (accent if primary else select_bg)
-            foreground = "#ffffff" if danger else (accent_text if primary else ui["settings_text"])
-            tk.Button(
-                parent,
-                text=text,
-                command=command,
-                bg=fill,
-                fg=foreground,
-                activebackground=active_bg if not primary and not danger else fill,
-                activeforeground=foreground,
-                font=ui["font_ui"],
-                relief="flat",
-                bd=0,
-                highlightthickness=0,
-                cursor="hand2",
-                anchor="center",
-                padx=12,
-                pady=7,
-            ).pack(fill="x", pady=4)
+        def add_action(parent, text, command, *, primary=False, danger=False):
+            button = ui_kit.settings_button(parent, skin, text, command, primary=primary, danger=danger)
+            button.pack(fill="x", pady=4)
+            return button
 
-        def add_switch(parent: tk.Frame, text: str, var: tk.BooleanVar, command, *, keyboard: bool = False) -> None:
-            row = tk.Frame(parent, bg=card_bg)
-            row.pack(fill="x", pady=5)
-            cv = tk.Canvas(row, width=46, height=26, bg=card_bg, highlightthickness=0, bd=0)
-            cv.pack(side="right", padx=(8, 0))
-            label = tk.Label(
-                row,
-                text=text,
-                bg=card_bg,
-                fg=ui["settings_text"],
-                font=ui["font_ui"],
-                anchor="w",
-                justify="left",
-            )
-            label.pack(side="left", fill="x", expand=True)
-            row.bind("<Configure>", lambda event: label.configure(wraplength=max(1, event.width - 58)))
-
-            def paint(_var=var, _cv=cv) -> None:
-                _cv.delete("all")
-                on = bool(_var.get())
-                fill = ui.get("accent", "#c94b4b") if on else ui["bar_track"]
-                rounded = ui.get("bar_style") != "square"
-                if rounded:
-                    canvas_round_rect(_cv, 2, 4, 44, 22, 9, fill=fill, outline="")
-                    knob = 33 if on else 13
-                    _cv.create_oval(knob - 8, 5, knob + 8, 21, fill="#ffffff", outline="")
-                else:
-                    _cv.create_rectangle(2, 4, 44, 22, fill=fill, outline="")
-                    knob = 30 if on else 10
-                    _cv.create_rectangle(knob - 6, 6, knob + 10, 20, fill="#ffffff", outline="")
-
-            def click(_event=None, _var=var, _cmd=command) -> None:
-                _var.set(not bool(_var.get()))
-                paint()
-                _cmd()
-
-            cv.bind("<Button-1>", click)
-            if keyboard:
-                cv.configure(takefocus=True, highlightthickness=2, highlightcolor=accent, highlightbackground=card_bg)
-                cv.bind("<space>", click)
-                cv.bind("<Return>", click)
-            row.bind("<Button-1>", click)
-            for child in row.winfo_children():
-                if child is not cv:
-                    child.bind("<Button-1>", click)
-            self._settings_paints.append(paint)
-            paint()
+        def add_switch(parent, text, var, command) -> None:
+            self._settings_paints.append(ui_kit.settings_switch(parent, skin, text, var, command,
+                                                                 round_rect=canvas_round_rect))
 
         heading("appearance")
+        current_name = skin_catalog.display_name(load_skin_spec(self.skin_id), lang)
+        hint(_t("settings.theme_active", "当前形象：{name}", name=current_name))
         chips = tk.Frame(current_page, bg=bg)
-        chips.pack(fill="x")
-        skins = list_skins()
-        for i, spec in enumerate(skins):
-            sid = str(spec.get("id") or "")
-            ready = bool(spec.get("_ready"))
-            chip = tk.Frame(chips, bg=card_bg, highlightthickness=2, bd=0)
-            chip.pack(side="left", fill="x", expand=True, padx=(0, 8) if i < len(skins) - 1 else 0)
-            icon_photo = self._skin_icon_photo(sid, 56)
-            if icon_photo is not None:
-                mark_cv = tk.Label(chip, image=icon_photo, bg=card_bg, bd=0)
-                mark_cv.pack(pady=(8, 0))
-            else:
-                preview_ui = resolve_theme(spec.get("theme") or {})
-                mark_cv = tk.Canvas(chip, width=72, height=44, bg=card_bg, highlightthickness=0, bd=0)
-                mark_cv.pack(pady=(8, 0))
-                paint_bubble_decoration(mark_cv, 36, 22, preview_ui)
-            name = tk.Label(
-                chip,
-                text=(
-                    "Megumi Kato" if lang == "en" and sid == "megumi-kato"
-                    else "Chujiu" if lang == "en" and sid == "chujiu"
-                    else str(spec.get("displayName") or sid)
-                ),
-                bg=card_bg,
-                fg=ui["settings_fg"],
-                font=ui["font_title"],
-            )
-            name.pack(anchor="w", padx=10, pady=(8, 0))
-            sub = tk.Label(
-                chip,
-                text=_t("skin.ready", "已就绪") if ready else _t("skin.missing", "待补素材"),
-                bg=card_bg,
-                fg=ui["accent"] if ready else ui["settings_muted"],
-                font=ui["font"],
-            )
-            sub.pack(anchor="w", padx=10, pady=(0, 8))
+        chips.pack(fill="x", pady=(0, 8))
+        for column in (0, 1):
+            chips.grid_columnconfigure(column, weight=1, uniform="skin-card")
+        self._skin_card_details = {}
+        _compact_cards = None
 
-            def bind(widget, skin_id=sid, ok=ready) -> None:
-                widget.bind("<Button-1>", lambda _e, s=skin_id, r=ok: self._pick_skin(s, r))
+        def fit_card(widget, compact: bool) -> None:
+            widget.configure(compound="left" if compact else "top", pady=4 if compact else 8,
+                             wraplength=max(40, min(156, widget.winfo_width() - (62 if compact else 24))))
 
-            bind(chip)
-            bind(mark_cv)
-            bind(name)
-            bind(sub)
-            self._skin_chips[sid] = chip
+        def resize_cards(event) -> None:
+            nonlocal _compact_cards
+            compact = event.height < 150
+            if compact == _compact_cards:
+                return
+            _compact_cards = compact
+            for sid, chip in self._skin_chips.items():
+                icon = self._skin_icon_photo(sid, 28 if compact else 64)
+                chip.configure(image=icon or "")
+                fit_card(chip, compact)
+
+        for i, spec in enumerate(list_skins()):
+            sid = str(spec["id"])
+            ready = spec["_ready"]
+            icon = self._skin_icon_photo(sid, 64)
+            name = skin_catalog.display_name(spec, lang)
+            tile = tk.Frame(chips, bg=card_bg, highlightbackground=colors["outline"], highlightthickness=2)
+            tile.grid(row=i // 2, column=i % 2, sticky="nsew", padx=(0, 8) if i % 2 == 0 else 0, pady=(0, 8))
+            card_button = ui_kit.settings_button(
+                tile, skin, name, lambda sid=sid, ready=ready: self._pick_skin(sid, ready),
+                image=icon or "", compound="top", wraplength=156, justify="center",
+            )
+            card_button.pack(fill="both", expand=True)
+            card_button.bind("<Configure>", lambda _event, button=card_button: fit_card(button, bool(_compact_cards)))
+            self._skin_chips[sid] = card_button
+            self._skin_card_details[sid] = name, ready
+        viewport.bind("<Configure>", resize_cards, add="+")
         self._paint_skin_chips()
-        hint(_t("skin.hint", "形象决定角色、配色和装饰。Original 是科技蓝，加藤惠是暖色圆角。"))
+        hint(_t("skin.hint", "选择形象会同时更换角色、配色和标识。"))
 
         heading("clock")
         inner = card()
@@ -3400,43 +3359,44 @@ class UsagePet:
         hint(_t("quota.hint", "可选信息模块。关掉全部来源后不再显示该板块，桌宠仍可单独使用。") + permission)
 
         heading("usage")
-        inner = card()
+        inner = card(_t("usage.collection_group", "采集与隐私"))
         self._usage_enabled_var = tk.BooleanVar(value=self.usage_state["enabled"])
         hidden = tk.BooleanVar(value=self.usage_state["hide_projects"])
         add_switch(inner, _t("usage.enabled", "显示 Token 用量"), self._usage_enabled_var,
-                   lambda: self._set_usage_option("enabled", self._usage_enabled_var.get()), keyboard=True)
+                   lambda: self._set_usage_option("enabled", self._usage_enabled_var.get()))
         add_switch(inner, _t("usage.hide_projects", "在报表和 CSV 中隐藏项目名"), hidden,
-                   lambda: self._set_usage_option("hide_projects", hidden.get()), keyboard=True)
+                   lambda: self._set_usage_option("hide_projects", hidden.get()))
         cursor_capture = tk.BooleanVar(value=self.usage_state.get("cursor_capture", False))
         add_switch(inner, _t("usage.cursor_capture", "记录今后的 Cursor 桌面用量"), cursor_capture,
-                   lambda: self._set_cursor_usage_hook(cursor_capture), keyboard=True)
+                   lambda: self._set_cursor_usage_hook(cursor_capture))
         add_action(inner, _t("usage.cursor_import", "导入 Cursor 用量 CSV…"), self._import_cursor_usage)
         hint(_t("usage.cursor_import_hint", "读取 Cursor 导出的 Cost 列。新文件替换上次导入。"))
         hint(_t("usage.permission", "读取 Claude Code、Codex 和 Grok Build 的本机记录。Cursor 桌面采集可单独启用。"))
-        inner = card()
+        inner = card(_t("usage.budget_group", "预算与估算"))
         estimate = tk.BooleanVar(value=self.usage_state.get("estimate_cost", False))
         add_switch(inner, _t("usage.estimate_cost", "显示 API 等价费用估算"), estimate,
-                   lambda: self._set_usage_estimate(estimate.get()), keyboard=True)
+                   lambda: self._set_usage_estimate(estimate.get()))
         tk.Label(inner, text=_t("usage.day_start", "一天从几点开始"), bg=card_bg,
-                 fg=ui["settings_text"], font=ui["font_ui"]).pack(anchor="w")
+                 fg=colors["text_inner"], font=skin.font("body")).pack(anchor="w")
         choices = [(str(hour), f"{hour}:00") for hour in range(7)]
         timing = tk.Frame(inner, bg=card_bg)
         timing.pack(fill="x", pady=(4, 0))
         themed_dropdown(timing, str(self.usage_state["day_start"]), choices,
                         lambda hour: self._set_usage_option("day_start", int(hour))).pack(side="left", fill="x", expand=True)
-        self._usage_budget_button = self._themed_dialog_button(timing, self._usage_budget_button_text(), self._edit_usage_budget)
+        self._usage_budget_button = ui_kit.settings_button(timing, skin, self._usage_budget_button_text(), self._edit_usage_budget)
         self._usage_budget_button.pack(side="right", padx=(8, 0))
         hint(_t("usage.day_start_hint", "这个时间之前的用量算作前一天。"))
-        export_row = card()
+        export = card(_t("usage.export_group", "导出"))
+        export_row = tk.Frame(export, bg=card_bg)
+        export_row.pack(fill="x", pady=(8, 0))
         export_range = tk.StringVar(value="30")
         ranges = [(value, _t(f"report.{key}", caption)) for value, key, caption in
                   (("7", "week", "近 7 天"), ("30", "month", "近 30 天"),
                    ("90", "quarter", "近 90 天"), ("all", "all", "全部"))]
-        self._themed_dialog_button(export_row, _t("usage.clear", "清除用量数据"),
-                                   self._confirm_clear_usage, danger=True).pack(side="right", padx=(8, 0))
-        self._themed_dialog_button(export_row, _t("usage.csv_export", "导出 CSV…"),
-                                   lambda: self._export_usage_csv(export_range.get())).pack(side="right", padx=(8, 0))
         themed_dropdown(export_row, export_range.get(), ranges, export_range.set).pack(side="left", fill="x", expand=True)
+        ui_kit.settings_button(export_row, skin, _t("usage.csv_export", "导出 CSV…"),
+                               lambda: self._export_usage_csv(export_range.get())).pack(side="right", padx=(8, 0))
+        add_action(card(), _t("usage.clear", "清除用量数据"), self._confirm_clear_usage, danger=True)
 
         heading("startup")
         inner = card()
@@ -3458,15 +3418,17 @@ class UsagePet:
             inner,
             text=self._update_status_text(),
             bg=card_bg,
-            fg=ui["settings_muted"],
-            font=ui["font"],
-            wraplength=260,
+            fg=colors["text_muted_inner"],
+            font=skin.font("small"),
+            wraplength=360,
             justify="left",
             anchor="w",
         )
         self._update_status.pack(fill="x", pady=(4, 4))
-        add_action(inner, _t("update.check_now", "现在检查"), lambda: self._check_update_now(manual=True))
-        add_action(inner, _t("update.install", "下载并安装"), self._apply_update, primary=True)
+        self._update_check_button = add_action(inner, _t("update.check_now", "现在检查"),
+                                               lambda: self._check_update_now(manual=True))
+        self._update_install_button = add_action(inner, "", self._apply_update, primary=True)
+        self._refresh_update_status()
         hint(_t("update.hint", "只从 GitHub Release 下载官方 zip，校验 SHA256 后才会替换。不会静默安装。源码运行只能打开网页，不会改源码目录。"))
 
         heading("uninstall")
@@ -3480,6 +3442,7 @@ class UsagePet:
                 page.pack_forget()
                 if key == selected:
                     page.pack(fill="both", expand=True)
+            viewport.yview_moveto(0)
 
         def change_language(selected: str) -> None:
             if selected == self.language:
@@ -3490,23 +3453,34 @@ class UsagePet:
             self.draw()
             self._replace_settings_window()
 
-        language_box = themed_dropdown(controls, self.language, [(key, LANGUAGE_NAMES[key]) for key in SUPPORTED_LANGUAGES], change_language)
-        language_box.grid(row=0, column=1, sticky="ew", pady=(0, 8))
-        category_box = themed_dropdown(controls, selected_category, list(section_labels.items()), show_page)
-        category_box.grid(row=1, column=1, sticky="ew")
         show_page(selected_category)
 
         win._theme_close_action = win.destroy
         restore_geometry = getattr(self, "_settings_restore_geometry", None)
         self._settings_restore_geometry = None
-        if restore_geometry:
-            win.geometry(restore_geometry)
-        else:
-            self._place_themed_window(win, self.root)
+        self._place_themed_window(win, self.root, position=restore_geometry)
         win.update_idletasks()
         win.deiconify()
         win.lift()
-        win.focus_force()
+        category_box.focus_force()
+        last_area = window_geometry.work_area(win, win.winfo_rootx(), win.winfo_rooty())
+        display_watch = None
+
+        def follow_display():
+            nonlocal last_area, display_watch
+            point = (win.winfo_rootx(), win.winfo_rooty())
+            area = window_geometry.work_area(win, *point)
+            if area != last_area:
+                last_area = area
+                self._place_themed_window(win, self.root, position=point, take_focus=False)
+            display_watch = win.after(1000, follow_display)
+
+        def stop_display_watch(event=None):
+            if event is not None and event.widget is win and display_watch is not None:
+                win.after_cancel(display_watch)
+
+        display_watch = win.after(1000, follow_display)
+        win.bind("<Destroy>", stop_display_watch, add="+")
 
     def _replace_settings_window(self) -> None:
         old = getattr(self, "_settings", None)
@@ -3514,7 +3488,7 @@ class UsagePet:
         if old is not None:
             try:
                 if old.winfo_exists():
-                    geometry = old.geometry()
+                    geometry = (old.winfo_rootx(), old.winfo_rooty())
             except tk.TclError:
                 old = None
         self._settings = None
@@ -3527,17 +3501,16 @@ class UsagePet:
                 pass
 
     def _paint_skin_chips(self) -> None:
-        ui = style()
-        card_bg = ui.get("inner", "#ffffff")
-        for sid, chip in (getattr(self, "_skin_chips", {}) or {}).items():
+        colors = ui_tokens.theme(style()).colors
+        for sid, chip in getattr(self, "_skin_chips", {}).items():
+            if not chip.winfo_exists():
+                continue
+            name, ready = self._skin_card_details[sid]
             selected = sid == self.skin_id
-            edge = ui.get("accent", "#c94b4b") if selected else ui["bubble_outline"]
-            chip.configure(highlightbackground=edge, highlightcolor=edge, bg=card_bg)
-            for child in chip.winfo_children():
-                if isinstance(child, tk.Label):
-                    child.configure(bg=card_bg)
-                elif isinstance(child, tk.Canvas):
-                    child.configure(bg=card_bg)
+            status = (tr(self.language, "skin.current", "当前使用") if selected else
+                      "" if ready else tr(self.language, "skin.missing", "素材缺失"))
+            chip.configure(text=f"{name}\n{status}" if status else name)
+            chip.master.configure(highlightbackground=colors["accent_inner"] if selected else colors["outline"])
 
     def _pick_skin(self, skin_id: str, ready: bool) -> None:
         self._skin_var.set(skin_id)
@@ -3559,8 +3532,7 @@ class UsagePet:
             self._claude_start_var.set(claude_autostart_on())
         if hasattr(self, "_check_updates_var"):
             self._check_updates_var.set(self.check_updates)
-        if hasattr(self, "_update_status"):
-            self._update_status.configure(text=self._update_status_text())
+        self._refresh_update_status()
         if hasattr(self, "_skin_var"):
             self._skin_var.set(self.skin_id)
         for key, var in self._enabled_vars.items():
@@ -3586,12 +3558,7 @@ class UsagePet:
             return
         self._skin_switching = True
         ui = style()
-        spec = load_skin_spec(want)
-        name = str(spec.get("displayName") or want)
-        if self.language == "en" and want == "megumi-kato":
-            name = "Megumi Kato"
-        elif self.language == "en" and want == "chujiu":
-            name = "Chujiu"
+        name = skin_catalog.display_name(load_skin_spec(want), self.language)
         overlay = tk.Frame(
             settings,
             bg=ui["bubble_fill"],
@@ -3732,6 +3699,14 @@ class UsagePet:
             try:
                 if self._update_status.winfo_exists():
                     self._update_status.configure(text=self._update_status_text())
+                    self._update_check_button.configure(state="disabled" if self._update_busy else "normal")
+                    can_install = self._update_info is not None and app_update.is_newer(self._update_info.version)
+                    key, text = ("update.install", "下载并安装") if app_update.can_apply_inplace() else (
+                        "update.open_release", "打开发布页")
+                    self._update_install_button.configure(
+                        text=tr(self.language, key, text),
+                        state="normal" if can_install and not self._update_busy else "disabled",
+                    )
             except tk.TclError:
                 pass
 
@@ -3940,20 +3915,21 @@ class UsagePet:
     def _toast(self, text: str) -> None:
         title = tr(self.language, "generic.notice", "提示")
         parent = self._front_parent()
-        dlg, body, ui = self._themed_dialog(title, parent=parent)
-        tk.Label(
+        dlg, body, skin = self._themed_dialog(title, parent=parent)
+        message = tk.Label(
             body,
             text=text,
-            bg=ui.get("inner", ui["settings_bg"]),
-            fg=ui["settings_text"],
-            font=ui["font_ui"],
+            bg=skin.colors["surface_inner"],
+            fg=skin.colors["text_inner"],
+            font=skin.font("body"),
             wraplength=280,
             justify="left",
-        ).pack(fill="x", pady=(0, 12))
-        btn = self._themed_dialog_button(body, tr(self.language, "generic.ok", "好"), dlg.destroy, primary=True)
+        )
+        message.pack(fill="x", pady=(0, 12))
+        message.bind("<Configure>", lambda event: message.configure(wraplength=max(1, event.width - 4)))
+        btn = self._themed_dialog_button(body, tr(self.language, "generic.ok", "好"), dlg._dismiss_notice, primary=True)
         btn.pack(fill="x")
-        dlg.bind("<Return>", lambda _e: dlg.destroy())
-        dlg.bind("<Escape>", lambda _e: dlg.destroy())
+        dlg.bind("<Return>", dlg._dismiss_notice)
         dlg.transient(parent)
         self._place_themed_window(dlg, parent)
 
@@ -3961,8 +3937,8 @@ class UsagePet:
         remove_program = validated_self_delete_dir() is not None
         parent = self._settings if self._settings is not None and self._settings.winfo_exists() else self.root
         title = tr(self.language, "purge.title", "清除本机数据")
-        dlg, body, ui = self._themed_dialog(title, parent=parent, urgent=True)
-        tk.Label(
+        dlg, body, skin = self._themed_dialog(title, parent=parent, urgent=True)
+        message = tk.Label(
             body,
             text=tr(self.language, "purge.body_portable" if remove_program else "purge.body_source", (
                 "将删除自启、桌面快捷方式、额度快照和本地用量数据，然后退出宠物。\n"
@@ -3973,31 +3949,34 @@ class UsagePet:
                     else "源码 clone 或未验证目录请自行删除。"
                 )
             )),
-            bg=ui.get("inner", ui["settings_bg"]),
-            fg=ui["settings_text"],
-            font=ui["font_ui"],
+            bg=skin.colors["surface_inner"],
+            fg=skin.colors["text_inner"],
+            font=skin.font("body"),
             wraplength=300,
             justify="left",
-        ).pack(fill="x", pady=(0, 14))
-        row = tk.Frame(body, bg=ui.get("inner", ui["settings_bg"]))
+        )
+        message.pack(fill="x", pady=(0, 14))
+        message.bind("<Configure>", lambda event: message.configure(wraplength=max(1, event.width - 4)))
+        row = tk.Frame(body, bg=skin.colors["surface_inner"])
         row.pack(fill="x")
 
         def cancel() -> None:
-            dlg.destroy()
+            dlg._dismiss_notice()
 
         def confirm() -> None:
             dlg.destroy()
             self._run_purge()
 
         dlg._theme_close_action = cancel
-        self._themed_dialog_button(row, tr(self.language, "generic.cancel", "取消"), cancel).pack(side="right")
+        cancel_button = self._themed_dialog_button(row, tr(self.language, "generic.cancel", "取消"), cancel)
+        cancel_button.pack(fill="x", pady=(0, 8))
         confirm_text = tr(self.language, "purge.full", "完整卸载并退出") if remove_program else tr(self.language, "purge.clear", "清除并退出")
-        self._themed_dialog_button(row, confirm_text, confirm, danger=True).pack(side="right", padx=(0, 8))
+        self._themed_dialog_button(row, confirm_text, confirm, danger=True).pack(fill="x")
         dlg.bind("<Escape>", lambda _e: cancel())
         dlg.transient(parent)
-        dlg.grab_set()
-        dlg.focus_force()
         self._place_themed_window(dlg, parent)
+        dlg.grab_set()
+        cancel_button.focus_force()
 
     def _run_purge(self) -> None:
         if hasattr(self, "_usage"):
@@ -4049,7 +4028,7 @@ class UsagePet:
 
     def refresh_now(self) -> None:
         host = getattr(self, "_modules", None)
-        if self._busy or self._closing:
+        if self._busy or self._closing or getattr(self, "_onboarding_pending", False):
             return
         if host is not None:
             if not host.wants_refresh(self.enabled):
@@ -4077,7 +4056,7 @@ class UsagePet:
             self._usage_budget_notice = None
         if key == "enabled" and not value:
             self._usage.stop()
-            self._usage_focus = None
+            self._panel_focus = None
             self._usage_report_due = False
             self._usage_report_options = None
         elif key != "hide_projects":
@@ -4344,31 +4323,70 @@ class UsagePet:
         self._deliver_usage_budget()
         self.root.after(150, self._poll_usage)
 
-    def _usage_tab_key(self, _event, *, backwards: bool = False):
-        if "usage" not in self.available_panels():
+    def _panel_key_enabled(self, key):
+        if key is None:
+            return False
+        return key.startswith(("tab:", "tmr_")) or key in USAGE_ACTIONS or key in BUBBLE_ROWS
+
+    def _close_panel_tip(self, _event=None):
+        self._keyboard_tip = None
+        self.draw()
+        return "break"
+
+    def _panel_tab_key(self, _event, *, backwards: bool = False):
+        if not self.available_panels():
             return None
         if not self.bars_visible():
             self._reveal_bars(jump=False)
             self.draw()
         self._cancel_collapse()
-        keys = [key for key, *_box in self._panel_hits if key.startswith("tab:") or key in USAGE_ACTIONS]
+        keys = [key for key, *_box in self._panel_hits if self._panel_key_enabled(key)]
+        self._keyboard_tip = None
         if keys:
             step = -1 if backwards else 1
-            index = keys.index(self._usage_focus) + step if self._usage_focus in keys else (len(keys) - 1 if backwards else 0)
-            self._usage_focus = keys[index % len(keys)]
+            index = keys.index(self._panel_focus) + step if self._panel_focus in keys else (len(keys) - 1 if backwards else 0)
+            self._panel_focus = keys[index % len(keys)]
             self.draw()
         return "break"
 
-    def _usage_activate_key(self, _event):
-        key = getattr(self, "_usage_focus", None)
-        if self.bars_visible() and key and key.startswith("tab:"):
-            self._set_info_panel(key.split(":")[1])
+    def _run_panel_action(self, key) -> bool:
+        if not key or not self.bars_visible():
+            return False
+        if key.startswith("tab:"):
+            self._set_info_panel(key.split(":", 1)[1])
+            return True
+        panel = self.active_panel()
+        if panel == "usage" and key in USAGE_ACTIONS:
+            if key == "usage:grok_details":
+                self._grok_details_open = not self._grok_details_open
+                self._apply_layout()
+                self.draw()
+            elif key == "usage:report":
+                self._open_usage_report()
+            else:
+                self._toggle_usage_budget_mute()
+            return True
+        if panel != "clock" or not key.startswith("tmr_"):
+            return False
+        if key == "tmr_toggle":
+            self._toggle_timer()
+        elif key == "tmr_reset":
+            self._reset_timer()
+        elif key.startswith("tmr_mode_"):
+            self._set_timer_mode(key.removeprefix("tmr_mode_"))
+        elif key.startswith("tmr_preset_"):
+            self._set_countdown_minutes(int(key.removeprefix("tmr_preset_")))
+        else:
+            return False
+        return True
+
+    def _panel_activate_key(self, _event):
+        key = self._panel_focus
+        if self._run_panel_action(key):
             return "break"
-        if self.bars_visible() and self.active_panel() == "usage" and key == "usage:report":
-            self._open_usage_report()
-            return "break"
-        if self.bars_visible() and self.active_panel() == "usage" and key == "usage:budget_mute":
-            self._toggle_usage_budget_mute()
+        if self.bars_visible() and self.active_panel() == "quota" and key in self.visible_rows():
+            self._keyboard_tip = None if self._keyboard_tip == key else key
+            self.draw()
             return "break"
         return None
 
@@ -4497,258 +4515,36 @@ class UsagePet:
             c.create_text(cx, sprite_y + 70, text=":)", font=("Segoe UI", 18, "bold"))
             self._sprite_box = (cx - 48, sprite_y + 20, cx + 48, sprite_y + 120)
 
+        self._panel_hits = []
         if self.bars_visible():
             self._draw_bubble()
         if getattr(self, "_usage_budget_notice", None):
             self._draw_usage_budget_notice()
-        if self._hover in BUBBLE_ROWS or str(self._hover or "").startswith(("tmr_", "tab:", "usage:")):
+        if self.bars_visible() and (self._keyboard_tip or self._is_tooltip_target(self._hover)):
             self._draw_reset_tip()
 
     def _pools(self) -> dict:
         return build_pools(self.snap, language=self.language, cached=getattr(self, "_quota_cached", False))
 
     def _draw_panel_tabs(self, c, x0: int, x1: int, y0: int, ui: dict) -> int:
-        if "usage" in self.available_panels():
-            labels = (("clock", tr(self.language, "tab.clock", "时钟")),
-                      ("quota", tr(self.language, "tab.quota", "额度")),
-                      ("usage", tr(self.language, "tab.usage", "用量")))
-            visible = tuple((key, label) for key, label in labels if key in self.available_panels())
-            self._panel_hits.extend(ui_kit.tabs(c, self._usage_theme(ui), x0, x1, y0, visible, self.active_panel(),
-                                                self._hover, getattr(self, "_press_hit", None), self._usage_focus))
-            return y0 + clock_module.PANEL_TAB_H
-        pad = 14
-        track_y = y0 + 2
-        track_h = clock_module.PANEL_TAB_H - 6
-        tx0, tx1 = x0 + pad, x1 - pad
-        mid = (tx0 + tx1) / 2
-        rounded = ui.get("bar_style") != "square"
-        inner = ui.get("inner") or ui["bar_track"]
-        if rounded:
-            canvas_round_rect(c, tx0, track_y, tx1, track_y + track_h, track_h / 2, fill=inner, outline="")
-        else:
-            c.create_rectangle(tx0, track_y, tx1, track_y + track_h, fill=inner, outline=ui["bubble_outline"])
-        active = self.active_panel()
-        for pid, label, left, right in (
-            ("clock", tr(self.language, "tab.clock", "时钟"), tx0, mid),
-            ("quota", tr(self.language, "tab.quota", "额度"), mid, tx1),
-        ):
-            on = pid == active
-            if on:
-                if rounded:
-                    canvas_round_rect(
-                        c, left + 3, track_y + 2, right - 3, track_y + track_h - 2,
-                        (track_h - 4) / 2, fill=ui["accent"], outline="",
-                    )
-                else:
-                    c.create_rectangle(left + 2, track_y + 2, right - 2, track_y + track_h - 2, fill=ui["accent"], outline="")
-            if on:
-                text_fill = "#10243A" if ui.get("decoration") == "circuit" else "#ffffff"
-            else:
-                text_fill = ui["label"]
-            c.create_text(
-                (left + right) / 2,
-                track_y + track_h / 2,
-                text=label,
-                fill=text_fill,
-                font=ui["font_title"],
-            )
-            self._panel_hits.append((f"tab:{pid}", int(left), int(track_y), int(right), int(track_y + track_h)))
+        labels = (("clock", tr(self.language, "tab.clock", "时钟")),
+                  ("quota", tr(self.language, "tab.quota", "额度")),
+                  ("usage", tr(self.language, "tab.usage", "用量")))
+        available = self.available_panels()
+        visible = tuple((key, label) for key, label in labels if key in available)
+        self._panel_hits.extend(ui_kit.tabs(c, self._usage_theme(ui), x0, x1, y0, visible, self.active_panel(),
+                                            self._hover, getattr(self, "_press_hit", None), self._panel_focus))
         return y0 + clock_module.PANEL_TAB_H
-
-    def _alarm_hand(self, c, cx: float, cy: float, length: float, angle: float, color: str, width: float) -> None:
-        rad = math.radians(float(angle) - 90.0)
-        c.create_line(
-            cx, cy,
-            cx + length * math.cos(rad),
-            cy + length * math.sin(rad),
-            fill=color, width=width, capstyle=tk.ROUND,
-        )
-
-    def _draw_alarm_clock(self, c, cx: float, cy: float, radius: float, ui: dict, view: dict) -> None:
-        tick = getattr(self, "_tick", 0)
-        shake = math.sin(tick / 1.6) * 6.0 if view.get("timer_ringing") else 0.0
-        cx += shake
-        style_key = ui.get("decoration") or "none"
-        accent = ui["accent"]
-        outline = ui["bubble_outline"]
-        face = ui.get("inner") or ui["bubble_fill"]
-        pct = ui["pct"]
-        low = ui.get("bar_low") or accent
-        if view.get("timer_ringing"):
-            accent = low
-        hour_deg = float(view.get("hour_deg") or 0)
-        minute_deg = float(view.get("minute_deg") or 0)
-        second_deg = float(view.get("second_deg") or 0)
-        if style_key == "circuit":
-            c.create_oval(cx - radius - 3, cy - radius - 3, cx + radius + 3, cy + radius + 3, outline=outline, width=2)
-            c.create_oval(cx - radius, cy - radius, cx + radius, cy + radius, fill=face, outline=accent, width=2)
-            for deg in range(0, 360, 30):
-                rad = math.radians(deg - 90)
-                inner = radius - 4 if deg % 90 else radius - 7
-                c.create_line(
-                    cx + inner * math.cos(rad), cy + inner * math.sin(rad),
-                    cx + (radius - 1) * math.cos(rad), cy + (radius - 1) * math.sin(rad),
-                    fill=accent, width=2 if deg % 90 == 0 else 1,
-                )
-            fin = radius * 0.42
-            for sign in (-1, 1):
-                c.create_polygon(
-                    cx + sign * 8, cy - radius - 2,
-                    cx + sign * (8 + fin), cy - radius - 10,
-                    cx + sign * (4 + fin), cy - radius - 16,
-                    cx + sign * 4, cy - radius - 6,
-                    fill=outline, outline=accent,
-                )
-            c.create_rectangle(cx - 3, cy - radius - 8, cx + 3, cy - radius - 2, fill=accent, outline="")
-            if view.get("timer_mode") == "countdown":
-                extent = max(8.0, min(359.0, 360.0 * float(view.get("progress") or 0)))
-                c.create_arc(
-                    cx - radius + 5, cy - radius + 5, cx + radius - 5, cy + radius - 5,
-                    start=90, extent=-extent, style=tk.ARC, outline=accent, width=3,
-                )
-            self._alarm_hand(c, cx, cy, radius * 0.45, hour_deg, pct, 3)
-            self._alarm_hand(c, cx, cy, radius * 0.68, minute_deg, accent, 2)
-            self._alarm_hand(c, cx, cy, radius * 0.78, second_deg, low, 1)
-            c.create_oval(cx - 3, cy - 3, cx + 3, cy + 3, fill=accent, outline="")
-            return
-        if style_key == "bow":
-            bell_y = cy - radius - 4
-            for sign in (-1, 1):
-                c.create_oval(
-                    cx + sign * 12 - 11, bell_y - 11,
-                    cx + sign * 12 + 11, bell_y + 9,
-                    fill=accent, outline=outline, width=1,
-                )
-                c.create_oval(
-                    cx + sign * 12 - 6, bell_y - 8,
-                    cx + sign * 12 + 2, bell_y - 1,
-                    fill="#fff7f2", outline="",
-                )
-            c.create_oval(cx - 4, bell_y - 6, cx + 4, bell_y + 6, fill=ui.get("label_hot") or accent, outline=outline)
-            c.create_oval(cx - radius, cy - radius, cx + radius, cy + radius, fill="#fffaf6", outline=outline, width=2)
-            c.create_oval(cx - radius + 4, cy - radius + 4, cx + radius - 4, cy + radius - 4, fill="#fff7f2", outline="")
-            c.create_oval(cx - 16, cy + 4, cx - 6, cy + 12, fill="#f4c4bc", outline="")
-            c.create_oval(cx + 6, cy + 4, cx + 16, cy + 12, fill="#f4c4bc", outline="")
-            for deg in (0, 90, 180, 270):
-                rad = math.radians(deg - 90)
-                c.create_oval(
-                    cx + (radius - 8) * math.cos(rad) - 2,
-                    cy + (radius - 8) * math.sin(rad) - 2,
-                    cx + (radius - 8) * math.cos(rad) + 2,
-                    cy + (radius - 8) * math.sin(rad) + 2,
-                    fill=accent, outline="",
-                )
-            c.create_line(cx - 7, cy + radius + 2, cx - 11, cy + radius + 10, fill=outline, width=2)
-            c.create_line(cx + 7, cy + radius + 2, cx + 11, cy + radius + 10, fill=outline, width=2)
-            if view.get("timer_mode") == "countdown":
-                extent = max(8.0, min(359.0, 360.0 * float(view.get("progress") or 0)))
-                c.create_arc(
-                    cx - radius + 6, cy - radius + 6, cx + radius - 6, cy + radius - 6,
-                    start=90, extent=-extent, style=tk.ARC, outline=accent, width=3,
-                )
-            self._alarm_hand(c, cx, cy, radius * 0.42, hour_deg, ui["label"], 3)
-            self._alarm_hand(c, cx, cy, radius * 0.62, minute_deg, accent, 2)
-            self._alarm_hand(c, cx, cy, radius * 0.72, second_deg, ui.get("label_hot") or accent, 1)
-            c.create_oval(cx - 3.5, cy - 3.5, cx + 3.5, cy + 3.5, fill=accent, outline="")
-            return
-        c.create_oval(cx - radius, cy - radius, cx + radius, cy + radius, fill=face, outline=outline, width=2)
-        c.create_rectangle(cx - 14, cy - radius - 8, cx - 4, cy - radius + 2, fill=outline, outline="")
-        c.create_rectangle(cx + 4, cy - radius - 8, cx + 14, cy - radius + 2, fill=outline, outline="")
-        self._alarm_hand(c, cx, cy, radius * 0.5, minute_deg, accent, 2)
-        self._alarm_hand(c, cx, cy, radius * 0.7, second_deg, pct, 1)
-        c.create_oval(cx - 2, cy - 2, cx + 2, cy + 2, fill=accent, outline="")
-
-    def _draw_clock_button(self, c, x0: int, y0: int, x1: int, y1: int, text: str, key: str, ui: dict, *, primary: bool) -> None:
-        rounded = ui.get("bar_style") != "square"
-        fill = ui["accent"] if primary else ui["bar_track"]
-        if rounded:
-            canvas_round_rect(c, x0, y0, x1, y1, (y1 - y0) / 2, fill=fill, outline="")
-        else:
-            c.create_rectangle(x0, y0, x1, y1, fill=fill, outline=ui["bubble_outline"])
-        if primary:
-            text_fill = "#10243A" if ui.get("decoration") == "circuit" else "#ffffff"
-        else:
-            text_fill = ui["label"]
-        c.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=text, fill=text_fill, font=ui["font_title"])
-        self._panel_hits.append((key, int(x0), int(y0), int(x1), int(y1)))
-
-    def _draw_clock_panel(self, c, x0: int, x1: int, y: int, ui: dict) -> None:
-        view = clock_module.clock_panel_view(
-            getattr(self, "clock_enabled", {}),
-            getattr(self, "clock_state", {}),
-            now=time.time(),
-            language=self.language,
-        )
-        family = ui["font_title"][0]
-        pad = 16
-        cx = (x0 + x1) / 2
-        rounded = ui.get("bubble_style") != "classic"
-        if view["show_time"]:
-            c.create_text(
-                x0 + pad, y + 12,
-                text=f"{view['weekday']}  {view['date']}",
-                fill=ui["muted"], font=ui["font_title"], anchor="w",
-            )
-            colon = ":" if view["colon_on"] else " "
-            c.create_text(cx - 10, y + 54, text=view["hours"], fill=ui["pct"], font=(family, 24, "bold"), anchor="e")
-            c.create_text(cx, y + 50, text=colon, fill=ui["accent"], font=(family, 22, "bold"))
-            c.create_text(cx + 10, y + 54, text=view["minutes"], fill=ui["pct"], font=(family, 24, "bold"), anchor="w")
-            c.create_text(x1 - pad, y + 54, text=view["seconds"], fill=ui["accent"], font=ui["font_title"], anchor="e")
-            y += clock_module.CLOCK_TIME_H
-        if view["show_timer"]:
-            inner = ui.get("inner") or ui["bar_track"]
-            card_y0 = y
-            card_y1 = y + clock_module.CLOCK_TIMER_H - 8
-            if rounded:
-                canvas_round_rect(c, x0 + pad, card_y0, x1 - pad, card_y1, 16, fill=inner, outline="")
-            else:
-                c.create_rectangle(x0 + pad, card_y0, x1 - pad, card_y1, fill=inner, outline=ui["bubble_outline"])
-            mode_y = card_y0 + 10
-            mode_h = 22
-            mid = (x0 + x1) / 2
-            self._draw_clock_button(
-                c, x0 + pad + 10, mode_y, mid - 4, mode_y + mode_h, tr(self.language, "timer.alarm", "闹钟"), "tmr_mode_countdown", ui,
-                primary=view["timer_mode"] == "countdown",
-            )
-            self._draw_clock_button(
-                c, mid + 4, mode_y, x1 - pad - 10, mode_y + mode_h, tr(self.language, "timer.stopwatch", "秒表"), "tmr_mode_stopwatch", ui,
-                primary=view["timer_mode"] == "stopwatch",
-            )
-            face_cx = x0 + pad + 40
-            face_cy = card_y0 + 72
-            self._draw_alarm_clock(c, face_cx, face_cy, 28, ui, view)
-            text_x = face_cx + 42
-            c.create_text(text_x, card_y0 + 48, text=view["timer_status"], fill=ui["accent"], font=ui["font"], anchor="w")
-            c.create_text(text_x, card_y0 + 74, text=view["timer_text"], fill=ui["pct"], font=(family, 18, "bold"), anchor="w")
-            if view["timer_mode"] == "countdown":
-                chip_y0 = card_y0 + 98
-                chip_y1 = chip_y0 + 20
-                chip_x = text_x
-                for preset in view["presets"]:
-                    right = chip_x + 34
-                    self._draw_clock_button(
-                        c, chip_x, chip_y0, right, chip_y1, preset["label"],
-                        f"tmr_preset_{preset['minutes']}", ui, primary=bool(preset["selected"]),
-                    )
-                    chip_x = right + 6
-            bw, bh = 54, 22
-            by1 = card_y1 - 10
-            by0 = by1 - bh
-            reset_x1 = x1 - pad - 12
-            reset_x0 = reset_x1 - bw
-            tog_x1 = reset_x0 - 8
-            tog_x0 = tog_x1 - bw
-            self._draw_clock_button(c, tog_x0, by0, tog_x1, by1, view["toggle_label"], "tmr_toggle", ui, primary=True)
-            self._draw_clock_button(c, reset_x0, by0, reset_x1, by1, view["reset_label"], "tmr_reset", ui, primary=False)
 
     def _ui_fonts(self):
         ui = style()
-        key = (tuple(ui["font"]), tuple(ui["font_title"]))
+        skin = self._usage_theme(ui)
+        key = (skin.font("body"), skin.font("title"))
         cached = getattr(self, "_tk_font_cache", None)
         if cached is not None and cached[0] == key:
             return cached[1], cached[2]
-        body = tkfont.Font(font=ui["font"])
-        title = tkfont.Font(font=ui["font_title"])
+        body = tkfont.Font(root=self.canvas, font=key[0])
+        title = tkfont.Font(root=self.canvas, font=key[1])
         self._tk_font_cache = (key, body, title)
         return body, title
 
@@ -4787,48 +4583,90 @@ class UsagePet:
         day = self._usage_budget_day()
         muted = budget.get("muted_day") == day
         show_estimate = self.usage_state.get("estimate_cost", False)
-        button_y = y + (230 if show_estimate else 210)
+        expanded = getattr(self, "_grok_details_open", False)
+        compact_details = expanded and self._grok_details_compact
+        detail_height = GROK_DETAILS_H if expanded and not compact_details else 0
+        button_y = y + (230 if show_estimate else 210) + detail_height
+        footer_hits = []
         if limit:
             mute = (left, button_y, left + 116, button_y + 24)
             key = "usage:budget_mute"
             label = tr(lang, "usage.budget_unmute", "取消今日静音") if muted else tr(lang, "usage.budget_mute", "今日静音")
             ui_kit.panel_button(c, skin, mute, label, self._hover == key,
-                                getattr(self, "_press_hit", None) == key, self._usage_focus == key)
-            self._panel_hits.append((key, *mute))
+                                getattr(self, "_press_hit", None) == key, self._panel_focus == key)
+            footer_hits.append((key, *mute))
         button = (right - 116, button_y, right, button_y + 24)
         label = tr(lang, "usage.report_preparing", "正在生成报表…") if busy else tr(lang, "usage.report", "打开报表 ›")
         ui_kit.panel_button(c, skin, button, label, self._hover == "usage:report",
-                             getattr(self, "_press_hit", None) == "usage:report", self._usage_focus == "usage:report",
+                             getattr(self, "_press_hit", None) == "usage:report", self._panel_focus == "usage:report",
                              disabled=busy or self._preview_mode)
-        self._panel_hits.append(("usage:report", *button))
-        grok, missing, cursor = view.spend if view is not None else (None, 0, 0)
-        cost = tr(lang, "usage.grok_spend", "Grok Build 历史 · {amount}",
-                  amount=local_usage_sources.format_cost(grok, compact=True))
-        if missing:
-            cost += " · " + tr(lang, "usage.grok_spend_partial", "{count} 轮无金额", count=missing)
-        if view is not None and view.cursor_cost is not None:
-            cursor_status = tr(lang, "usage.cursor_csv_spend", "Cursor CSV · {amount}",
-                               amount=local_usage_sources.format_cost(view.cursor_cost, compact=True))
-        elif view is not None and view.cursor_imported:
-            cursor_status = tr(lang, "usage.cursor_csv_empty", "Cursor CSV · 文件中无金额")
-        elif cursor:
-            cursor_status = tr(lang, "usage.cursor_spend_tokens", "Cursor · 已记录 {count} 轮，未提供金额", count=cursor)
-        elif self.usage_state.get("cursor_capture"):
-            cursor_status = tr(lang, "usage.cursor_spend_wait", "Cursor · 等待桌面 Agent 完成一轮")
-        else:
-            cursor_status = tr(lang, "usage.cursor_spend_off", "Cursor · 本地采集未开启")
-        c.create_text(left, y + 150, anchor="nw", text=cost, fill=colors["text_strong"], font=skin.font("small"))
-        c.create_text(left, y + 166, anchor="nw", text=cursor_status, fill=colors["text_muted"], font=skin.font("small"))
+        footer_hits.append(("usage:report", *button))
+
+        caption_font = (skin.family, -11)
+        amount_font = (skin.digits, -12)
+
+        def detail(y_offset: int, caption: str, amount: str = "", *, min_left: int | None = None) -> None:
+            caption_right = right
+            if amount:
+                item = c.create_text(right, y + y_offset, anchor="ne", text=amount,
+                                     fill=colors["data_text"], font=amount_font)
+                caption_right = c.bbox(item)[0] - 6
+                if min_left is not None and caption_right < min_left:
+                    c.delete(item)
+            if caption:
+                item = c.create_text(left, y + y_offset, anchor="nw", text=caption,
+                                     fill=colors["text_muted"], font=caption_font)
+                edge = c.bbox(item)[2]
+                if edge > caption_right:
+                    visible = max(1, (caption_right - left) * len(caption) // (edge - left) - 1)
+                    c.itemconfigure(item, text=caption[:visible].rstrip() + "…")
+                    while visible > 1 and c.bbox(item)[2] > caption_right:
+                        visible -= 1
+                        c.itemconfigure(item, text=caption[:visible].rstrip() + "…")
+
+        terminal, missing, desktop = view.spend if view is not None else (None, 0, 0)
+        csv_cost = view.cursor_cost if view else None
+        csv_imported = view.cursor_imported if view else False
+        terminal_label = tr(lang, "usage.grok_terminal", "终端")
+        key = "usage:grok_details"
+        header_y = 76 if compact_details else 144
+        bounds = (left, y + header_y, left + 120, y + header_y + 24)
+        ui_kit.panel_button(c, skin, bounds, f"Grok Build {'▾' if expanded else '▸'}", self._hover == key,
+                            getattr(self, "_press_hit", None) == key, self._panel_focus == key)
+        self._panel_hits.append((key, *bounds))
+        self._panel_hits.extend(footer_hits)
+        cost = local_usage_sources.format_cost
+        if expanded:
+            if missing:
+                terminal_label += " · " + tr(lang, "usage.grok_spend_partial", "{count} 轮无金额", count=missing)
+            if desktop:
+                desktop_label = tr(lang, "usage.grok_desktop_turns", "桌面 · {count} 轮，仅 Token", count=desktop)
+            elif self.usage_state.get("cursor_capture"):
+                desktop_label = tr(lang, "usage.grok_desktop_wait", "桌面 · 暂无记录")
+            else:
+                desktop_label = tr(lang, "usage.grok_desktop_off", "桌面 · 采集未开启")
+            csv_label = tr(lang, "usage.grok_legacy_csv", "旧 Cursor CSV")
+            if csv_cost is None:
+                csv_label = (tr(lang, "usage.grok_csv_empty", "旧 Cursor CSV · 文件中无金额") if csv_imported
+                             else tr(lang, "usage.grok_csv_unimported", "旧 Cursor CSV · 尚未导入"))
+            detail(header_y + 30, desktop_label)
+            detail(header_y + 49, terminal_label, cost(terminal, compact=True))
+            detail(header_y + 68, csv_label, cost(csv_cost, compact=True) if csv_imported else "")
+            if terminal is not None and csv_cost is not None:
+                detail(header_y + 90, tr(lang, "usage.grok_spend_separate", "金额可能重叠，按来源显示"))
+        elif terminal is not None and csv_cost is None:
+            detail(149, "", f"{terminal_label} · {cost(terminal, compact=True)}", min_left=bounds[2])
+        elif csv_cost is not None and terminal is None:
+            detail(149, "", f"CSV · {cost(csv_cost, compact=True)}", min_left=bounds[2])
         if show_estimate:
             ticks, unpriced = view.estimate if view is not None else (None, ())
             amount = local_usage_sources.format_cost(ticks, compact=True)
             if ticks is None and unpriced:
                 amount = tr(lang, "report.estimate_unpriced", "无价格")
-            estimate_label = tr(lang, "usage.estimate_today", "今日 API 估算（非账单） · {amount}", amount=amount)
+            estimate_label = tr(lang, "usage.estimate_today", "今日 API 估算（非账单）")
             if ticks is not None and unpriced:
                 estimate_label += " · " + tr(lang, "usage.estimate_partial", "部分模型")
-            c.create_text(left, y + 182, anchor="nw", text=estimate_label, width=right - left,
-                          fill=colors["text_muted"], font=skin.font("small"))
+            detail(182 + detail_height, estimate_label, amount)
         if view is None or not view.has_data:
             ui_kit.empty_state(c, skin, left, y + 16, right - left, notice)
             return
@@ -4840,9 +4678,9 @@ class UsagePet:
         else:
             comparison = ""
         level = usage_budget.budget_level(view.today, limit) if view.days[-1][0].isoformat() == day else 0
-        tone = "danger" if level == 100 else "warn" if level == 80 else "text_strong"
+        tone = "danger" if level == 100 else "warn" if level == 80 else "data_text"
         ui_kit.big_number(c, skin, left, right, y + 8,
-                          tr(lang, "usage.today", "今日 token · 不含缓存读取"), fmt(view.today), comparison, tone=tone)
+                          tr(lang, "usage.today", "今日 token · 不含缓存读取"), fmt(view.today), comparison, tone="data_text")
         self._panel_hits.append(("usage:comparison", right - 112, y + 24, right, y + 48))
         cache = tr(lang, "usage.cache", "缓存读取 {count}", count=fmt(view.cache_read))
         c.create_text(left, y + 55, anchor="nw", text=cache, fill=colors["text_muted"], font=skin.font("body"))
@@ -4850,14 +4688,17 @@ class UsagePet:
             label = (tr(lang, "usage.budget_level", "预算 {limit} · 已达 {level}%", limit=fmt(limit), level=level)
                      if level else tr(lang, "usage.budget_label", "预算 {limit}", limit=fmt(limit)))
             c.create_text(right, y + 55, anchor="ne", text=label, fill=colors[tone], font=skin.font("small"))
-        values = tuple(total for _day, total in view.days)
-        self._panel_hits.extend(ui_kit.sparkline(c, skin, left, right, y + 76, 28, values, self._hover))
-        for index, (source, (input_count, write, _read, output)) in enumerate(view.sources):
-            start = left + (index % 2) * (right - left) // 2
-            line = y + 112 + 18 * (index // 2)
-            c.create_text(start, line, anchor="nw", text=f"{ui_tokens.SOURCE_NAMES[source]} {fmt(input_count + write + output)}",
-                          fill=colors[source], font=skin.font("body"))
-            self._panel_hits.append((f"usage:source:{source}", start, line - 2, start + (right - left) // 2, line + 16))
+        if not compact_details:
+            values = tuple(total for _day, total in view.days)
+            self._panel_hits.extend(ui_kit.sparkline(c, skin, left, right, y + 76, 28, values, self._hover))
+            for index, (source, (input_count, write, _read, output)) in enumerate(view.sources):
+                start = left + (index % 2) * (right - left) // 2
+                line = y + 112 + 18 * (index // 2)
+                c.create_rectangle(start, line + 4, start + 6, line + 10, fill=colors[source], outline="")
+                c.create_text(start + 10, line, anchor="nw",
+                              text=f"{ui_tokens.SOURCE_NAMES[source]} {fmt(input_count + write + output)}",
+                              fill=colors["text"], font=skin.font("body"))
+                self._panel_hits.append((f"usage:source:{source}", start, line - 2, start + (right - left) // 2, line + 16))
         if notice:
             c.create_text(left, button_y - 29, anchor="nw", text=notice, width=right - left,
                           fill=colors["text_muted"], font=skin.font("small"))
@@ -4890,106 +4731,29 @@ class UsagePet:
             return
         c = self.canvas
         ui = style()
-        rounded = ui.get("bubble_style") != "classic"
         y0 = ui["bubble_top"]
-        _w, _h, bubble_h = self._layout_metrics()
-        y1 = bubble_h
+        _w, _h, y1 = self._layout_metrics()
         x0, x1 = 10, self._win_w - 10
-        r = ui.get("radius") or 0
         cx = self._win_w // 2
-        if panel == "usage":
-            ui_kit.bubble(c, self._usage_theme(ui), (x0, y0, x1, y1), cx, canvas_round_rect)
-            self._draw_decoration(cx, y0)
-        elif rounded:
-            canvas_round_rect(
-                c, x0 + 3, y0 + 4, x1 + 3, y1 + 4, r,
-                fill=ui["bubble_shadow"], outline="",
-            )
-            canvas_round_rect(
-                c, x0, y0, x1, y1, r,
-                fill=ui["bubble_fill"], outline=ui["bubble_outline"], width=2,
-            )
-            c.create_polygon(
-                cx - 12, y1 - 8,
-                cx + 12, y1 - 8,
-                cx, y1 + 12,
-                fill=ui["bubble_outline"], outline=ui["bubble_outline"],
-            )
-            c.create_polygon(
-                cx - 10, y1 - 10,
-                cx + 10, y1 - 10,
-                cx, y1 + 10,
-                fill=ui["bubble_fill"], outline=ui["bubble_fill"],
-            )
-            if panel == "quota":
-                self._draw_decoration(cx, y0)
-        else:
-            c.create_rectangle(x0, y0, x1, y1, fill=ui["bubble_fill"], outline=ui["bubble_outline"], width=1)
-            c.create_polygon(
-                cx - 8, y1, cx + 8, y1, cx, y1 + 10,
-                fill=ui["bubble_fill"], outline=ui["bubble_fill"],
-            )
+        ui_kit.bubble(c, self._usage_theme(ui), (x0, y0, x1, y1), cx, canvas_round_rect)
+        self._draw_decoration(cx, y0)
         tabs = len(self.available_panels()) > 1
         content_top = self._draw_panel_tabs(c, x0, x1, y0, ui) if tabs else y0
         if panel == "clock":
-            self._draw_clock_panel(c, x0, x1, content_top, ui)
+            view = clock_module.clock_panel_view(self.clock_enabled, self.clock_state, now=time.time(), language=self.language)
+            self._panel_hits.extend(clock_panel.draw(
+                c, self._usage_theme(ui), (x0, x1, content_top), ui, view, tick=self._tick, language=self.language,
+                hover=self._hover, pressed=getattr(self, "_press_hit", None), focus=self._panel_focus,
+                round_rect=canvas_round_rect,
+            ))
             return
         if panel == "usage":
             self._draw_usage_panel(c, x0, x1, content_top, ui)
             return
-        rows = self.visible_rows()
-        if not rows:
-            return
-        pools = self._pools()
-        pad = 16
-        title_x = x0 + pad
-        pct_right = x1 - pad
-        title_font, pct_font = self._ui_fonts()
-        max_title = max((title_font.measure(pools[key]["title"]) for key in rows), default=0)
-        max_pct = max((pct_font.measure(format_pool_pct(pools[key])) for key in rows), default=0)
-        max_pct = max(max_pct, pct_font.measure("100%  100%"))
-        period_x = title_x + max_title + 12
-        pct_left = pct_right - max_pct
-        for i, key in enumerate(rows):
-            top = content_top + i * ui["row_h"]
-            hot = self._hover in (key, "both")
-            fill = ui["label_hot"] if hot else ui["label"]
-            pool = pools[key]
-            c.create_text(
-                title_x,
-                top + 14,
-                text=pool["title"],
-                fill=fill,
-                font=ui["font_title"] if hot else ui["font"],
-                anchor="w",
-            )
-            tag = str(pool.get("tag") or "")
-            if tag and period_x + title_font.measure(tag) <= pct_left - 8:
-                c.create_text(
-                    period_x,
-                    top + 14,
-                    text=tag,
-                    fill=ui.get("muted") or ui["label"],
-                    font=ui["font"],
-                    anchor="w",
-                )
-            c.create_text(
-                pct_right,
-                top + 14,
-                text=format_pool_pct(pool),
-                fill=ui["pct"] if not hot else ui["label_hot"],
-                font=ui["font_title"],
-                anchor="e",
-            )
-            if pool.get("show_bar", True):
-                self._bar(
-                    title_x,
-                    top + 24,
-                    (x1 - x0) - pad * 2,
-                    12,
-                    pool["remaining"],
-                    layers=pool.get("layers"),
-                )
+        self._panel_hits.extend(quota_panel.draw(
+            c, self._usage_theme(ui), (x0, x1, content_top), self.visible_rows(), self._pools(),
+            row_height=ui["row_h"], hover=self._hover, focus=self._panel_focus, meter=self._bar,
+        ))
 
     def _draw_bow(self, x: float, y: float) -> None:
         paint_bubble_decoration(self.canvas, x, y, style(), "bow")
@@ -5026,7 +4790,10 @@ class UsagePet:
         return lines or [text]
 
     def _reset_lines(self) -> list[str]:
-        hover = self._hover
+        keyboard = self._keyboard_tip
+        hover = keyboard or self._hover
+        if keyboard is None and not ui_kit.tooltip_ready(time.monotonic() - self._hover_since):
+            return []
         english = getattr(self, "language", "zh-CN") == "en"
         if hover == "tab:quota":
             return ["Quota panel", "View remaining AI tool allowances"] if english else ["额度板块", "查看 AI 工具剩余额度"]
@@ -5036,7 +4803,7 @@ class UsagePet:
             return ["Local token usage"] if english else ["本地 Token 用量"]
         if str(hover or "").startswith("usage:"):
             view = self._usage_view
-            if view is None or not ui_kit.tooltip_ready(time.monotonic() - self._hover_since):
+            if view is None:
                 return []
             fmt = usage_stats.format_tokens
             if hover.startswith("usage:day:"):
@@ -5090,6 +4857,10 @@ class UsagePet:
             return
         c = self.canvas
         mx, my = self._mouse
+        if self._keyboard_tip:
+            hit = next((box for key, *box in self._panel_hits if key == self._keyboard_tip), None)
+            if hit:
+                mx, my = hit[2], hit[1]
         ui = style()
         pad_x, pad_y = 10, 8
         width = max(160, min(240, self._win_w - 16))
@@ -5117,102 +4888,32 @@ class UsagePet:
             ty = my - height - 8
         tx = max(6, min(tx, self._win_w - width - 6))
         ty = max(6, min(ty, self._win_h - height - 6))
-        rounded = style().get("tip_style") != "square"
-        if rounded:
-            canvas_round_rect(
-                c, tx, ty, tx + width, ty + height, 12,
-                fill=ui["tip_fill"], outline=ui["tip_outline"], width=2,
-            )
-        else:
-            c.create_rectangle(
-                tx,
-                ty,
-                tx + width,
-                ty + height,
-                fill=ui["tip_fill"],
-                outline=ui["tip_outline"],
-                width=1,
-            )
-        y = ty + pad_y + 2
-        for item in chunks:
-            if item is None:
-                y += 6
-                continue
-            piece, title = item
-            c.create_text(
-                tx + pad_x,
-                y,
-                text=piece,
-                fill=ui["tip_title"] if title else ui["tip_text"],
-                font=ui["font_title"] if title else ui["font"],
-                anchor="nw",
-            )
-            y += line_h
-
-    def _draw_spinner(self, cx: float, cy: float, radius: float = 6, color: str | None = None) -> None:
-        if color is None:
-            color = style()["spinner"]
-        start = (-self._tick * 16) % 360
-        self.canvas.create_arc(
-            cx - radius,
-            cy - radius,
-            cx + radius,
-            cy + radius,
-            start=start,
-            extent=270,
-            style=tk.ARC,
-            outline=color,
-            width=2,
-        )
-
-    def _fill_bar(self, x: int, y: int, w: int, h: int, pct: float, fill: str, cute: bool) -> None:
-        if pct <= 0:
-            return
-        fw = max(2, int(round(w * pct / 100.0)))
-        x2 = x + min(w, fw)
-        if cute:
-            canvas_round_rect(self.canvas, x, y, x2, y + h, h / 2, fill=fill, outline="")
-        else:
-            self.canvas.create_rectangle(x, y, x2, y + h, fill=fill, outline="")
+        ui_kit.tooltip(c, self._usage_theme(ui), (tx, ty, width, height), chunks, (font_n, font_b), line_h,
+                       rounded=ui.get("tip_style") != "square", round_rect=canvas_round_rect)
 
     def _bar(self, x: int, y: int, w: int, h: int, remaining, layers=None) -> None:
-        c = self.canvas
         ui = style()
-        cute = ui.get("bar_style") != "square"
-        if cute:
-            canvas_round_rect(c, x, y, x + w, y + h, h / 2, fill=ui["bar_track"], outline="")
-        else:
-            c.create_rectangle(x, y, x + w, y + h, fill=ui["bar_track"], outline="")
-        fills: list[tuple[float, str, str]] = []
-        for layer in layers or []:
+        fills = []
+        for layer in layers or ():
             rem = layer.get("remaining")
-            if rem is None:
-                continue
-            pct = max(0.0, min(100.0, float(rem)))
-            tone = layer.get("tone") or "dark"
-            color = remaining_bar_fill(pct, ui, tone=tone)
-            fills.append((pct, color, tone))
-        if fills:
-            for pct, color, _tone in sorted(
-                fills, key=lambda item: (-item[0], 0 if item[2] == "light" else 1)
-            ):
-                self._fill_bar(x, y, w, h, pct, color, cute)
-            return
-        if remaining is None:
+            if rem is not None:
+                pct = max(0.0, min(100.0, float(rem)))
+                tone = layer.get("tone") or "dark"
+                fills.append((pct, tone))
+        fills.sort(key=lambda item: (-item[0], item[1] != "light"))
+        if not fills and remaining is not None:
+            fills.append((max(0.0, min(100.0, float(remaining))), None))
+        loading = None
+        if not fills:
             pulse = 0.55 + 0.25 * math.sin(self._tick / 7.0)
-            fill = _blend_hex(ui["bar_track"], ui.get("spinner") or ui["bar_ok"], pulse)
+            spinner = ui.get("spinner") or ui["bar_ok"]
+            shade = _blend_hex(ui["bar_track"], spinner, pulse)
             sweep = int((w - 22) * (0.35 + 0.2 * math.sin(self._tick / 8.0)))
             offset = int((w - 22 - sweep) * (0.5 + 0.5 * math.sin(self._tick / 11.0)))
-            x1 = x + offset
-            x2 = x + offset + max(8, sweep)
-            if cute:
-                canvas_round_rect(c, x1, y, x2, y + h, h / 2, fill=fill, outline="")
-            else:
-                c.create_rectangle(x1, y, x2, y + h, fill=fill, outline="")
-            self._draw_spinner(x + w - 10, y + h / 2, radius=5)
-            return
-        pct = max(0.0, min(100.0, float(remaining)))
-        self._fill_bar(x, y, w, h, pct, remaining_bar_fill(pct, ui), cute)
+            loading = offset, max(8, sweep), shade, spinner, (-self._tick * 16) % 360
+        ui_kit.meter_bar(self.canvas, (x, y, w, h), track=ui["bar_track"],
+                         fills=((pct, remaining_bar_fill(pct, ui, tone=tone)) for pct, tone in fills),
+                         rounded=ui.get("bar_style") != "square", round_rect=canvas_round_rect, loading=loading)
 
     def run(self) -> None:
         print("entering mainloop", flush=True)

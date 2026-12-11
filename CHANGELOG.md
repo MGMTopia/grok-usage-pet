@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.5.0 — 2026-12-11
+
+One design across every panel, a clock for each skin, and safer upgrades. Git tag: `v0.5.0`.
+
+- Settings, the right-click menu, notices, and the quota, clock and usage panels now share one set of controls, colors and spacing, and stay inside the monitor's work area on small, portrait and multi-monitor screens.
+- New installs get a short first-run guide that lists the AI tools found on this PC and lets you choose which panels to show. Existing installs keep their settings and skip it.
+- Skin colors now come from each character. Megumi Kato returns to warm white panels with wine-brown text from her hair and her cardigan red as the accent.
+- Every skin has its own alarm clock: an old terminal monitor for CRT Crab and a ragdoll clock with ears, whiskers and paws for Chujiu, alongside Pip's circuit clock and Megumi's bow clock. Skin authors can choose one with `clockStyle`.
+- Local data survives damage: an unreadable usage database is set aside and rebuilt from the CLI logs, and a truncated or corrupted settings file no longer stops the pet or its watcher from starting. The usage database is now versioned so future updates can migrate it safely.
+
 ## 0.4.2 — 2026-12-11
 
 - Optionally estimate API-equivalent token costs offline. The usage panel shows today's estimate, the report flags unpriced models, and CSV adds an estimate column.
@@ -157,7 +167,7 @@ Unified themed windows, flicker-free skin switching, and AI Quota Pet branding. 
 
 ## 0.3.14 — 2026-09-11
 
-Readable settings and complete English UI switching. Git tag: `v0.3.14`.
+Readable settings and complete English UI switching. Merged as PR #14 (`85a92e1`) but never tagged or published as a GitHub Release; the source is marked by the non-release tag `archive/v0.3.14`.
 
 - Replace the overly tall settings page with a category drop-down that shows
   one focused section at a time and leaves more room for explanatory copy.
@@ -293,7 +303,7 @@ Security and release-integrity patch. Git tag: `v0.3.4`.
 
 ## 0.3.3 — 2026-08-31
 
-Quota, animation, launcher, and hardening release. Git tag: `v0.3.3`.
+Quota, animation, launcher, and hardening release. Git tag: `v0.3.3`. It also contains the 0.3.2 changes (Codex 5-hour and weekly quota, local Codex token refresh, no autostart after a manual quit), which were only built locally and never committed or released.
 
 - Add Codex 5-hour and weekly remaining on one bar (dark = 5-hour, light = weekly) from local ChatGPT-login `~/.codex/auth.json`.
 - Refresh Codex OAuth tokens locally; never store Codex tokens in usage snapshots.

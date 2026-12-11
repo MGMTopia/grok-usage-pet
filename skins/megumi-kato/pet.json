@@ -1,6 +1,7 @@
 {
   "id": "megumi-kato",
   "displayName": "加藤惠",
+  "displayNames": { "zh-CN": "加藤惠", "en": "Megumi Kato" },
   "description": "短棕发、白色贝雷帽与红色开衫的温柔像素女孩。布局与动作绑定的完整示例。",
   "spritesheetPath": "spritesheet.webp",
   "icon": "app.ico",
@@ -12,7 +13,18 @@
     "barStyle": "rounded",
     "tipStyle": "rounded",
     "decoration": "bow",
-    "bubbleDecoration": "beret"
+    "bubbleDecoration": "beret",
+    "clockStyle": "bow",
+    "label": "#703031",
+    "labelHot": "#511820",
+    "muted": "#74494F",
+    "percentage": "#511820",
+    "accent": "#CA2224",
+    "spinner": "#CA2224",
+    "tipTitle": "#511820",
+    "tipText": "#703031",
+    "settingsForeground": "#703031",
+    "settingsMuted": "#74494F"
   },
   "atlas": {
     "width": 1536,

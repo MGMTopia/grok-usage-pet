@@ -79,10 +79,18 @@ class UsageReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "usage.html"
             write_report(path, (priced, unknown, cursor), theme(pet.style()), "en", 0, True,
-                         cursor_capture=True, cursor_spend=(("2020-01-02", (12500000000, 1, 1)),))
-            static_html = path.read_text(encoding="utf-8").partition('<script id="data"')[0]
-        self.assertIn('id="grok-cost-total">USD 0.0000123456', static_html)
+                         cursor_capture=True, cursor_spend=(("2020-01-02", (123456, 1, 1)),))
+            document = path.read_text(encoding="utf-8")
+            static_html = document.partition('<script id="data"')[0]
+            data, _ = report_scripts(document)
+            self.assertEqual(json.loads(data)["sources"], ["grok_build"])
+        self.assertIn('<details id="grok-source-details">', static_html)
+        self.assertIn('id="grok-cost-overlap"', static_html)
+        self.assertIn('id="grok-cost-total" class="cost-value">USD 0.0000123456', static_html)
         self.assertIn('id="grok-cost-missing">1', static_html)
         self.assertIn("2020-01-02", static_html)
-        self.assertIn('id="cursor-cost-total">USD 1.25', static_html)
-        self.assertIn("1 turns recorded, no dollar amount", static_html)
+        self.assertIn('id="cursor-cost-total" class="cost-value">USD 0.0000123456', static_html)
+        self.assertNotIn('USD 0.0000246912', static_html)
+        for heading in ('Desktop', 'Terminal', 'Legacy Cursor CSV'):
+            self.assertIn(f'<h3>{heading}</h3>', static_html)
+        self.assertIn("Recorded turns 1 (tokens only)", static_html)

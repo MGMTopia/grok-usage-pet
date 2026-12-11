@@ -68,7 +68,7 @@ class UsagePricingTests(unittest.TestCase):
             self.assertNotIn("est_cost_usd", plain)
             write_report(path, self.rows, skin, "en", 0, True, estimate=True)
             rendered = path.read_text(encoding="utf-8")
-        self.assertIn('id="est-cost-total">USD 22.05', rendered)
+        self.assertIn('id="est-cost-total" class="cost-value">USD 22.05', rendered)
         self.assertIn("gpt-5.4-pro&lt;script&gt;", rendered)
         self.assertNotIn(self.unpriced.model, rendered)
         self.assertIn("est_cost_usd", rendered)

@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from localization import normalize_language
+
 
 DEFAULT_ATLAS = {
     "width": 1536,
@@ -23,6 +25,15 @@ MAX_ANIMATION_FRAMES = 64
 MAX_LOOK_ROWS = 4
 MIN_ANIMATION_MS = 16
 MAX_ANIMATION_MS = 10_000
+
+
+def display_name(spec: dict, language: str) -> str:
+    names = spec.get("displayNames")
+    if isinstance(names, dict):
+        localized = names.get(normalize_language(language))
+        if isinstance(localized, str) and localized.strip():
+            return localized.strip()
+    return str(spec.get("displayName") or spec.get("id") or "")
 
 
 def _bounded_int(value: object, fallback: int, minimum: int, maximum: int) -> int:
@@ -82,7 +93,7 @@ class SkinCatalog:
     def read_json(path: Path) -> dict:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             return {}
         return data if isinstance(data, dict) else {}
 

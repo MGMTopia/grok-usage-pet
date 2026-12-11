@@ -1,6 +1,7 @@
 {
   "id": "original",
   "displayName": "Original / Pip",
+  "displayNames": { "zh-CN": "经典机器人皮普", "en": "Classic Pip" },
   "description": "Pip 是 AI Quota Pet 的经典原创像素机器人。",
   "spritesheetPath": "spritesheet.webp",
   "icon": "app.ico",
@@ -11,6 +12,7 @@
     "barStyle": "rounded",
     "tipStyle": "rounded",
     "decoration": "circuit",
+    "clockStyle": "circuit",
     "bubbleDecoration": "pcb"
   },
   "atlas": {

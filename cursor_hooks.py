@@ -31,7 +31,7 @@ def load_config(path: Path, event: str = "sessionStart") -> tuple[dict, dict, li
     else:
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             raise RuntimeError(f"Cursor hooks 配置无法读取，未作修改：{exc}") from exc
         if not isinstance(payload, dict):
             raise RuntimeError("Cursor hooks 配置顶层必须是对象，未作修改")
@@ -78,7 +78,7 @@ def is_enabled(path: Path, command: str) -> bool:
         return False
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return False
     hooks = payload.get("hooks") if isinstance(payload, dict) else None
     if not isinstance(hooks, dict):
