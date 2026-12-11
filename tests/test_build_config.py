@@ -48,12 +48,19 @@ class BuildConfigTests(unittest.TestCase):
         runtime = (ROOT / "requirements.txt").read_text(encoding="utf-8")
         build = (ROOT / "requirements-build.txt").read_text(encoding="utf-8")
         lock = (ROOT / "requirements-build.lock").read_text(encoding="utf-8")
-        self.assertIn("Pillow==13.0.0", runtime)
-        self.assertIn("PyInstaller==6.22.2", build)
-        self.assertIn("pyinstaller-hooks-contrib==2026.7", build)
         self.assertIn("-r requirements.txt", build)
-        self.assertIn("Pillow==13.0.0", lock)
         self.assertIn("--hash=sha256:", lock)
+        pin = re.compile(r"^([A-Za-z0-9_.-]+)==([^\s\\]+)", re.MULTILINE)
+        pinned = {name.lower(): version for name, version in pin.findall(runtime + "\n" + build)}
+        locked = {name.lower(): version for name, version in pin.findall(lock)}
+        for name in ("pillow", "pyinstaller", "pyinstaller-hooks-contrib"):
+            self.assertIn(name, pinned)
+        # A pin bumped in requirements*.txt without regenerating the hashed
+        # lock fails CI's --require-hashes install, so keep them in step.
+        for name, version in pinned.items():
+            self.assertEqual(locked.get(name), version, f"{name} differs between requirements and lock")
+        entries = re.findall(r"^[A-Za-z0-9_.-]+==\S+ \\\n\s+--hash=sha256:[0-9a-f]{64}$", lock, re.MULTILINE)
+        self.assertEqual(len(entries), len(locked), "every locked package needs one sha256 hash")
 
     def test_version_is_documented_consistently(self) -> None:
         version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()

@@ -4,7 +4,7 @@ AI Quota Pet 是 Windows 10/11 上的非官方透明桌宠，默认显示 Codex 
 
 ## 安装
 
-1. 获取 Windows x64 ZIP。v0.5.0 包名为 `GrokUsagePet-v0.5.0-Windows-x64.zip`，公开版本见 GitHub Releases。
+1. 获取 Windows x64 ZIP。v0.5.1 包名为 `GrokUsagePet-v0.5.1-Windows-x64.zip`，公开版本见 GitHub Releases。
 2. 解压整个文件夹，不要只复制 EXE。
 3. 至少登录一个数据来源：
    - Codex：本机 ChatGPT 登录过 Codex（不要用纯 API Key 模式）；
