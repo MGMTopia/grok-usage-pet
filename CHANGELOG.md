@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.5.1 — 2026-12-11
+
+Build tooling update. No changes to features or settings. Git tag: `v0.5.1`.
+
+- Package the Windows app with PyInstaller 6.22.3 and pyinstaller-hooks-contrib 2026.10 (from 6.22.2 and 2026.7), with the build lock and its hashes regenerated.
+- Update the GitHub Actions used to test and publish releases (setup-python 7.1.0, upload-artifact 7.0.2, download-artifact 8.0.2).
+
 ## 0.5.0 — 2026-12-11
 
 One design across every panel, a clock for each skin, and safer upgrades. Git tag: `v0.5.0`.
