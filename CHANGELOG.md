@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.5.0 — 2026-12-11
+
+One design across every panel, a clock for each skin, and safer upgrades. Git tag: `v0.5.0`.
+
+- Settings, the right-click menu, notices, and the quota, clock and usage panels now share one set of controls, colors and spacing, and stay inside the monitor's work area on small, portrait and multi-monitor screens.
+- New installs get a short first-run guide that lists the AI tools found on this PC and lets you choose which panels to show. Existing installs keep their settings and skip it.
+- Skin colors now come from each character. Megumi Kato returns to warm white panels with wine-brown text from her hair and her cardigan red as the accent.
+- Every skin has its own alarm clock: an old terminal monitor for CRT Crab and a ragdoll clock with ears, whiskers and paws for Chujiu, alongside Pip's circuit clock and Megumi's bow clock. Skin authors can choose one with `clockStyle`.
+- Local data survives damage: an unreadable usage database is set aside and rebuilt from the CLI logs, and a truncated or corrupted settings file no longer stops the pet or its watcher from starting. The usage database is now versioned so future updates can migrate it safely.
+
 ## 0.4.2 — 2026-12-11
 
 - Optionally estimate API-equivalent token costs offline. The usage panel shows today's estimate, the report flags unpriced models, and CSV adds an estimate column.

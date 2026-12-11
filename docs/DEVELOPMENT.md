@@ -66,6 +66,40 @@ wrote. `tests/test_upgrade_safety.py` pins these rules:
 - **Startup never depends on local data.** Missing or broken settings, ledger,
   snapshots or hook files may disable a feature but must not stop the pet.
 
+## Release process
+
+Releases are small and deliberate. Users can only be fixed by the next
+release, and the updater never downgrades, so a bad release is reverted by
+shipping a new patch, never by deleting a tag or Release.
+
+- **Patch (`0.x.Y`)**: crashes, failure to start, data safety, wrong numbers,
+  or a provider format change. Ship as soon as it is fixed, with the smallest
+  diff that fixes that one problem.
+- **Minor (`0.X.0`)**: one coherent, user-visible theme. Release when the theme
+  is complete and checked. If a branch lives longer than about two weeks or
+  twenty commits, split it.
+- **Dependencies and toolchain** (Python, PyInstaller, Pillow, Actions) go in
+  their own patch release with an extra smoke run on a clean Windows install,
+  unless they fix a security issue.
+- Keep large internal refactors out of releases that also change the UI.
+- Apart from urgent fixes, leave about a week between releases so users are
+  not asked to update repeatedly.
+
+Before tagging `vX.Y.Z`:
+
+1. Bump `VERSION` and `app_version.py`, add the CHANGELOG section, and update
+   the version in both READMEs (`tests/test_build_config.py` checks this).
+2. If panels changed, refresh the README screenshots (see below).
+3. Build a preview with `pack-windows.ps1` from a clean `git archive`, deploy
+   it to the local install, and check the quota, clock and usage panels for
+   every shipped skin in Chinese and English.
+4. Run the upgrade checks: `tests/test_upgrade_safety.py` and a migration of
+   a copy of a real `token_ledger.sqlite`.
+5. Open a PR to `main`, merge when CI is green, then push the tag. The release
+   workflow builds, tests and publishes the zip and checksum.
+6. Never push another `v*` tag for an older commit: the workflow would publish
+   it as the latest release. Mark historical commits with `archive/v*` tags.
+
 ## Display changes
 
 Settings, the pet menu, and custom notices fit the active Windows monitor's
