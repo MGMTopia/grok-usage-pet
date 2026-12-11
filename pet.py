@@ -4650,16 +4650,17 @@ class UsagePet:
             if missing:
                 terminal_label += " · " + tr(lang, "usage.grok_spend_partial", "{count} 轮无金额", count=missing)
             if desktop:
-                desktop_label = tr(lang, "usage.grok_desktop_turns", "桌面 · {count} 轮，仅 Token", count=desktop)
+                desktop_status = tr(lang, "usage.grok_desktop_turns", "{count} 轮，仅 Token", count=desktop)
             elif self.usage_state.get("cursor_capture"):
-                desktop_label = tr(lang, "usage.grok_desktop_wait", "桌面 · 暂无记录")
+                desktop_status = tr(lang, "usage.grok_desktop_wait", "暂无记录")
             else:
-                desktop_label = tr(lang, "usage.grok_desktop_off", "桌面 · 采集未开启")
+                desktop_status = tr(lang, "usage.grok_desktop_off", "采集未开启")
+            desktop_label = tr(lang, "usage.grok_desktop", "桌面（原 Cursor）")
             csv_label = tr(lang, "usage.grok_legacy_csv", "旧 Cursor CSV")
             if csv_cost is None:
                 csv_label = (tr(lang, "usage.grok_csv_empty", "旧 Cursor CSV · 文件中无金额") if csv_imported
                              else tr(lang, "usage.grok_csv_unimported", "旧 Cursor CSV · 尚未导入"))
-            detail(header_y + 80, desktop_label)
+            detail(header_y + 80, f"{desktop_label} · {desktop_status}")
             detail(header_y + 97, terminal_label, cost(terminal, compact=True))
             detail(header_y + 114, csv_label, cost(csv_cost, compact=True) if csv_imported else "")
             if terminal is not None and csv_cost is not None:

@@ -328,11 +328,11 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
     desktop_rows = [row for row in rows if row.source == "cursor_ide"]
     desktop_turns = sum(row.calls for row in desktop_rows)
     if desktop_turns:
-        desktop_status = tr(language, "usage.grok_desktop_turns", "桌面 · {count} 轮，仅 Token", count=desktop_turns)
+        desktop_status = tr(language, "usage.grok_desktop_turns", "{count} 轮，仅 Token", count=desktop_turns)
     elif cursor_capture:
-        desktop_status = tr(language, "usage.grok_desktop_wait", "桌面 · 暂无记录")
+        desktop_status = tr(language, "usage.grok_desktop_wait", "暂无记录")
     else:
-        desktop_status = tr(language, "usage.grok_desktop_off", "桌面 · 采集未开启")
+        desktop_status = tr(language, "usage.grok_desktop_off", "采集未开启")
 
     desktop_totals = ""
     if desktop_turns:
@@ -432,7 +432,7 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 {spend_note}
 <details id="grok-source-details">
 <summary>Grok Build · {esc("grok_details", "查看来源明细")}</summary>
-<h3>{esc("grok_desktop", "桌面")}</h3>
+<h3>{html.escape(tr(language, "usage.grok_desktop", "桌面（原 Cursor）"))}</h3>
 <p id="cursor-spend-status">{html.escape(desktop_status)}</p>
 {desktop_totals}
 <h3>{esc("grok_terminal", "终端")}</h3>
