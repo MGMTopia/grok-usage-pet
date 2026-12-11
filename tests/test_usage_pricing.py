@@ -39,11 +39,14 @@ class UsagePricingTests(unittest.TestCase):
         rows = (*self.rows, older)
         self.assertNotIn("estimate_cost", normalize_usage_settings({}))
         self.assertTrue(normalize_usage_settings({"estimate_cost": True})["estimate_cost"])
-        with patch("usage_stats.summarize_estimate", side_effect=AssertionError):
+        with patch("usage_stats.estimate_by_source", side_effect=AssertionError):
             view = summarize(rows, older.minute, scan, 4, now=self.now, zone=UTC)
         self.assertEqual(view.estimate, (None, ()))
         view = summarize(rows, older.minute, scan, 4, now=self.now, zone=UTC, estimate=True)
         self.assertEqual(view.estimate, (220_500_000_000, (self.unpriced.model,)))
+        self.assertEqual(view.source_estimates, {
+            "claude_code": (220_500_000_000, ()), "codex": (None, (self.unpriced.model,)),
+        })
 
     def test_both_csv_paths_match_and_leave_unknown_amount_blank(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -69,6 +72,8 @@ class UsagePricingTests(unittest.TestCase):
             write_report(path, self.rows, skin, "en", 0, True, estimate=True)
             rendered = path.read_text(encoding="utf-8")
         self.assertIn('id="est-cost-total" class="cost-value">USD 22.05', rendered)
+        self.assertIn('<th scope="row">Claude Code</th><td>API estimate</td><td class="cost-value">USD 22.05', rendered)
+        self.assertIn('<th scope="row">Codex</th><td>Missing rates</td><td class="cost-value">—', rendered)
         self.assertIn("gpt-5.4-pro&lt;script&gt;", rendered)
         self.assertNotIn(self.unpriced.model, rendered)
         self.assertIn("est_cost_usd", rendered)

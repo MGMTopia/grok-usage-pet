@@ -2,10 +2,13 @@
 
 import json
 import re
+from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
+
+from local_usage_sources import usage_group
 
 @lru_cache(maxsize=1)
 def load_pricing() -> tuple[date, dict[str, tuple[int, ...]]]:
@@ -35,3 +38,16 @@ def summarize_estimate(rows) -> tuple[int | None, tuple[str, ...]]:
         else:
             total = (total or 0) + ticks
     return total, tuple(sorted(unpriced))
+
+
+def estimate_by_source(rows):
+    groups = defaultdict(list)
+    for row in rows:
+        groups[usage_group(row.source)].append(row)
+    return {source: summarize_estimate(records) for source, records in groups.items()}
+
+
+def combine_estimates(estimates):
+    priced = [ticks for ticks, _ in estimates.values() if ticks is not None]
+    unpriced = {model for _, models in estimates.values() for model in models}
+    return (sum(priced) if priced else None), tuple(sorted(unpriced))

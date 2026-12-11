@@ -5,7 +5,7 @@ from __future__ import annotations
 import queue
 import threading
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 
@@ -16,7 +16,7 @@ from token_ledger import ScanResult, TokenLedger, UsageRow
 from ui_tokens import Theme
 from usage_report import write_report
 from usage_csv import write_csv
-from usage_pricing import summarize_estimate
+from usage_pricing import combine_estimates, estimate_by_source
 
 DATABASE = "token_ledger.sqlite"
 REPORT = Path("report") / "usage.html"
@@ -48,6 +48,7 @@ class UsageView:
     cursor_cost: int | None = None
     cursor_imported: bool = False
     estimate: tuple[int | None, tuple[str, ...]] = (None, ())
+    source_estimates: dict[str, tuple[int | None, tuple[str, ...]]] = field(default_factory=dict)
 
 
 def summarize(rows: tuple[UsageRow, ...], earliest: int | None, scan: ScanResult, day_start: int,
@@ -78,10 +79,11 @@ def summarize(rows: tuple[UsageRow, ...], earliest: int | None, scan: ScanResult
         elif day == yesterday and ((wall_time.hour - day_start) % 24, wall_time.minute) <= clock_offset:
             previous += row.total
     week = tuple((day, days.get(day, 0)) for day in (today - timedelta(days=n) for n in range(6, -1, -1)))
-    cost = summarize_estimate(today_rows) if estimate else (None, ())
+    breakdown = estimate_by_source(today_rows) if estimate else {}
+    cost = combine_estimates(breakdown)
     return UsageView(days[today], previous, sum(values[2] for values in sources.values()), week,
                      tuple((source, tuple(values)) for source, values in sorted(sources.items())),
-                     earliest is not None, scan, spend, cursor_cost, cursor_imported, cost)
+                     earliest is not None, scan, spend, cursor_cost, cursor_imported, cost, breakdown)
 
 
 class UsageStatsModule:

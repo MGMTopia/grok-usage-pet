@@ -10,13 +10,13 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 
-from local_usage_sources import format_cost, usage_group
+from local_usage_sources import format_cost, spend_overview, usage_group
 from localization import normalize_language, tr
 from snapshot_store import write_text_atomic
 from token_ledger import UsageRow, usage_day
 from ui_tokens import SOURCE_NAMES, Theme, css_variables
 from usage_csv import project_labels, report_csv
-from usage_pricing import load_pricing, summarize_estimate
+from usage_pricing import combine_estimates, estimate_by_source, load_pricing
 
 _STYLE = """
 * { box-sizing: border-box }
@@ -34,6 +34,7 @@ h3 { color: var(--text-strong); font-size: 1rem; margin: var(--space-4) 0 var(--
 p, small { color: var(--text-muted) }
 details > summary { cursor: pointer; width: fit-content; padding: 4px 0 }
 details table { margin-bottom: var(--space-4) }
+#grok-source-details { margin-top: var(--space-2) }
 fieldset { border: 0; padding: 0; display: flex; gap: var(--space-4); flex-wrap: wrap; margin: 0 0 var(--space-4) }
 label { display: inline-flex; gap: 6px; align-items: center; min-height: 24px }
 select, button { font: inherit; background: var(--surface-inner); border: 1px solid var(--outline);
@@ -314,7 +315,8 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
                  for day, ticks, priced, missing in data.pop("grok_cost") if day <= data["today"]]
     priced_count = sum(priced for _, _, priced, _ in cost_days)
     missing_count = sum(missing for _, _, _, missing in cost_days)
-    cost_total = format_cost(sum(ticks for _, ticks, _, _ in cost_days) if priced_count else None)
+    terminal_cost = sum(ticks for _, ticks, _, _ in cost_days) if priced_count else None
+    cost_total = format_cost(terminal_cost)
     cost_rows = "".join(
         f"<tr><td>{day}</td><td>{format_cost(ticks if priced else None)}</td>"
         f"<td>{priced}</td><td>{missing}</td></tr>"
@@ -357,15 +359,13 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
     spend_note = ""
     if priced_count and cursor_cost is not None:
         spend_note = f'<p id="grok-cost-overlap">{esc("grok_spend_separate", "终端记录与 CSV 可能覆盖同一用量，金额按来源显示。")}</p>'
-    elif priced_count:
-        spend_note = f'<p>{esc("grok_terminal", "终端")} · <strong class="cost-value">{cost_total}</strong></p>'
-    elif cursor_cost is not None:
-        spend_note = f'<p>{esc("grok_legacy_csv", "旧 Cursor CSV")} · <strong class="cost-value">{format_cost(cursor_cost)}</strong></p>'
     estimate_report = ""
+    source_estimates = {}
     if estimate:
         price_date, _ = load_pricing()
-        through_today = (row for row in rows if usage_day(row.minute, day_start).isoformat() <= data["today"])
-        total, unpriced = summarize_estimate(through_today)
+        through_today = tuple(row for row in rows if usage_day(row.minute, day_start).isoformat() <= data["today"])
+        source_estimates = estimate_by_source(through_today)
+        total, unpriced = combine_estimates(source_estimates)
         unknown = label("unknown", "未知")
         models = html.escape(", ".join(model or unknown for model in unpriced))
         missing_prices = f'<p>{esc("estimate_unpriced", "无价格")} {models}</p>' if unpriced else ""
@@ -379,6 +379,11 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 <p>{esc("estimate_date", "价格表日期 {date}", date=price_date.isoformat())}</p>
 {missing_prices}{stale}
 </section>'''
+    spend_rows = "".join(
+        f'<tr><th scope="row">{SOURCE_NAMES[source]}</th><td>{html.escape(status)}</td>'
+        f'<td class="cost-value">{amount}</td></tr>'
+        for source, status, amount in spend_overview(language, terminal_cost, cursor_cost, source_estimates)
+    )
     data["labels"] = {
         "input": label("input", "未命中输入"), "cache_write": label("cache_write", "缓存写入"),
         "cache_read": label("cache_read", "缓存读取"), "output": label("output", "输出"),
@@ -421,10 +426,12 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 <main>
 <header>{_picture(icon)}<div><h1>{title}</h1><p>{esc("scope", "主数字为未命中输入、缓存写入和输出之和。缓存读取单独显示。")}</p></div></header>
 <section>
-<h2>Grok Build</h2>
+<h2>{html.escape(tr(language, "usage.spend_details", "花费与来源"))}</h2>
+<table><thead><tr><th scope="col">{esc("source", "工具")}</th><th scope="col">{esc("spend_basis", "金额口径")}</th>
+<th scope="col">USD</th></tr></thead><tbody id="spend-overview">{spend_rows}</tbody></table>
 {spend_note}
 <details id="grok-source-details">
-<summary>{esc("grok_details", "查看来源明细")}</summary>
+<summary>Grok Build · {esc("grok_details", "查看来源明细")}</summary>
 <h3>{esc("grok_desktop", "桌面")}</h3>
 <p id="cursor-spend-status">{html.escape(desktop_status)}</p>
 {desktop_totals}
