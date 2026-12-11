@@ -4618,7 +4618,7 @@ class UsagePet:
         level = usage_budget.budget_level(view.today, limit) if view.days[-1][0].isoformat() == day else 0
         tone = "danger" if level == 100 else "warn" if level == 80 else "data_text"
         ui_kit.big_number(c, skin, left, right, y + 8,
-                          tr(lang, "usage.today", "今日 token · 不含缓存读取"), fmt(view.today), comparison, tone=tone)
+                          tr(lang, "usage.today", "今日 token · 不含缓存读取"), fmt(view.today), comparison, tone="data_text")
         self._panel_hits.append(("usage:comparison", right - 112, y + 24, right, y + 48))
         cache = tr(lang, "usage.cache", "缓存读取 {count}", count=fmt(view.cache_read))
         c.create_text(left, y + 55, anchor="nw", text=cache, fill=colors["text_muted"], font=skin.font("body"))

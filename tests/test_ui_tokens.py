@@ -27,6 +27,15 @@ class UsageThemeTests(unittest.TestCase):
                     self.assertGreaterEqual(ui_tokens.contrast(colors[label], colors["surface"]), 3, label)
                 self.assertIn(f"--surface: {colors['surface']};", ui_tokens.css_variables(skin))
 
+    def test_megumi_text_has_neutral_ink_and_red_accents(self):
+        style = pet.resolve_theme(pet.load_skin_spec("megumi-kato")["theme"])
+        colors = ui_tokens.theme(style).colors
+        for key in ("text", "text_strong", "text_muted", "data_text", "data_text_inner", "tip_text"):
+            red, green, blue = (int(colors[key][i:i + 2], 16) for i in (1, 3, 5))
+            self.assertLessEqual(max(red, green, blue) - min(red, green, blue), 4, key)
+        for key in ("accent", "danger"):
+            self.assertGreater(int(colors[key][1:3], 16) - int(colors[key][3:5], 16), 60, key)
+
     def test_tooltip_delay(self):
         self.assertFalse(ui_kit.tooltip_ready(0.399))
         self.assertTrue(ui_kit.tooltip_ready(0.4))

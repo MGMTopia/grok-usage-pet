@@ -29,7 +29,7 @@ def draw(canvas, skin, bounds, rows, pools, *, row_height, hover, focus, meter):
             canvas.create_text(tag_x, top + 15, text=tag, font=small, fill=colors["text_muted"], anchor="w")
         canvas.create_text(left, top + 15, text=label, font=body,
                            fill=colors["text_strong"] if active else colors["text"], anchor="w")
-        canvas.create_text(right, top + 15, text=value, font=amounts, fill=colors["text_strong"], anchor="e")
+        canvas.create_text(right, top + 15, text=value, font=amounts, fill=colors["data_text"], anchor="e")
         if pool.get("show_bar", True):
             meter(left, top + 25, right - left, 8, pool["remaining"], layers=pool.get("layers"))
         yield key, left - 4, top, right + 4, top + row_height - 1

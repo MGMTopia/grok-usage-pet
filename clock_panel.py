@@ -76,7 +76,7 @@ def _draw_alarm_clock(c, cx: float, cy: float, radius: float, ui: dict, view: di
                 cx + sign * 12 + 2, bell_y - 1,
                 fill="#fff7f2", outline="",
             )
-        c.create_oval(cx - 4, bell_y - 6, cx + 4, bell_y + 6, fill=ui.get("label_hot") or accent, outline=outline)
+        c.create_oval(cx - 4, bell_y - 6, cx + 4, bell_y + 6, fill=accent, outline=outline)
         c.create_oval(cx - radius, cy - radius, cx + radius, cy + radius, fill="#fffaf6", outline=outline, width=2)
         c.create_oval(cx - radius + 4, cy - radius + 4, cx + radius - 4, cy + radius - 4, fill="#fff7f2", outline="")
         c.create_oval(cx - 16, cy + 4, cx - 6, cy + 12, fill="#f4c4bc", outline="")
@@ -100,7 +100,7 @@ def _draw_alarm_clock(c, cx: float, cy: float, radius: float, ui: dict, view: di
             )
         _alarm_hand(c, cx, cy, radius * 0.42, hour_deg, ui["label"], 3)
         _alarm_hand(c, cx, cy, radius * 0.62, minute_deg, accent, 2)
-        _alarm_hand(c, cx, cy, radius * 0.72, second_deg, ui.get("label_hot") or accent, 1)
+        _alarm_hand(c, cx, cy, radius * 0.72, second_deg, accent, 1)
         c.create_oval(cx - 3.5, cy - 3.5, cx + 3.5, cy + 3.5, fill=accent, outline="")
         return
     c.create_oval(cx - radius, cy - radius, cx + radius, cy + radius, fill=face, outline=outline, width=2)
@@ -121,9 +121,9 @@ def draw(canvas, skin, bounds, ui, view, *, tick, language, hover, pressed, focu
                            font=skin.font("small"), fill=colors["text_muted"])
         colon = ":" if view["colon_on"] else " "
         canvas.create_text(center, y + 48, text=f"{view['hours']}{colon}{view['minutes']}",
-                           font=skin.font("number"), fill=colors["text_strong"])
+                           font=skin.font("number"), fill=colors["data_text"])
         canvas.create_text(right, y + 48, text=view["seconds"], anchor="e",
-                           font=(skin.digits, -14, "bold"), fill=colors["accent"])
+                           font=(skin.digits, -14, "bold"), fill=colors["text_muted"])
         y += clock_module.CLOCK_TIME_H
     if not view["show_timer"]:
         return
@@ -150,7 +150,7 @@ def draw(canvas, skin, bounds, ui, view, *, tick, language, hover, pressed, focu
     canvas.create_text(text_x, y + 52, text=view["timer_status"], anchor="w",
                        font=skin.font("small"), fill=colors["danger_inner"] if view["timer_ringing"] else colors["text_muted_inner"])
     canvas.create_text(text_x, y + 78, text=view["timer_text"], anchor="w",
-                       font=skin.font("number"), fill=colors["text_strong_inner"])
+                       font=skin.font("number"), fill=colors["data_text_inner"])
     if countdown:
         preset_top = y + 99
         step = (right - left - 12) / len(view["presets"])

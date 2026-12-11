@@ -13,7 +13,12 @@
     "barStyle": "rounded",
     "tipStyle": "rounded",
     "decoration": "bow",
-    "bubbleDecoration": "beret"
+    "bubbleDecoration": "beret",
+    "label": "#353333",
+    "labelHot": "#252323",
+    "muted": "#5F5B5B",
+    "tipTitle": "#252323",
+    "tipText": "#353333"
   },
   "atlas": {
     "width": 1536,
