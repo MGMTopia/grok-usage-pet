@@ -91,7 +91,8 @@ _ALPHA_HARD_LUT = bytes(255 if value >= 96 else 0 for value in range(256))
 _ALPHA_SOFT_LUT = bytes(0 if value < 16 else value for value in range(256))
 REFRESH_MS = 60_000
 TICK_MS = 40
-USAGE_ACTIONS = ("usage:report", "usage:budget_mute")
+USAGE_ACTIONS = ("usage:report", "usage:budget_mute", "usage:grok_details")
+GROK_DETAILS_H = 88
 MAX_ANIM_ELAPSED_MS = 250
 LOOK_SECTORS = 16
 LOOK_STEP_DEGREES = 360.0 / LOOK_SECTORS
@@ -1939,6 +1940,8 @@ class UsagePet:
         elif "enabled" not in self.usage_state:
             self.usage_state["enabled"] = self._usage.detected()
         self._usage_view = None
+        self._grok_details_open = False
+        self._grok_details_compact = False
         self._usage_error = False
         self._usage_due = 0.0
         self._usage_requested_day = self.usage_state["day_start"]
@@ -2263,6 +2266,8 @@ class UsagePet:
             ) + extra
         elif panel == "usage":
             bubble_h = ui["bubble_top"] + (clock_module.PANEL_TAB_H if tabs else 0) + 246 + 20 * int(self.usage_state.get("estimate_cost", False)) + extra
+            if getattr(self, "_grok_details_open", False) and not self._grok_details_compact:
+                bubble_h += GROK_DETAILS_H
         else:
             rows = self.visible_rows()
             tab_h = clock_module.PANEL_TAB_H if tabs else 0
@@ -2324,6 +2329,7 @@ class UsagePet:
         if getattr(self, "_layout_busy", False):
             return
         self._compact_display = False
+        self._grok_details_compact = False
         win_w, win_h, sprite_y = self._layout_metrics()
         try:
             old_x = self.root.winfo_x()
@@ -2340,6 +2346,10 @@ class UsagePet:
             anchor = ((initial_pos[0] + SPRITE_W // 2, initial_pos[1] + SPRITE_H // 2) if initial_pos
                       else (old_cx, old_y + self._sprite_y + SPRITE_H // 2))
             area = window_geometry.work_area(self.root, *anchor)
+            if (self.active_panel() == "usage" and getattr(self, "_grok_details_open", False)
+                    and sprite_y + 52 > area.height):
+                self._grok_details_compact = True
+                win_w, win_h, sprite_y = self._layout_metrics()
             if area.width < ui_tokens.PANEL_MIN_WIDTH or sprite_y + 52 > area.height:
                 self._compact_display = True
                 win_w, win_h, sprite_y = SPRITE_W, SPRITE_H, 0
@@ -4337,7 +4347,14 @@ class UsagePet:
             return True
         panel = self.active_panel()
         if panel == "usage" and key in USAGE_ACTIONS:
-            (self._open_usage_report if key == "usage:report" else self._toggle_usage_budget_mute)()
+            if key == "usage:grok_details":
+                self._grok_details_open = not self._grok_details_open
+                self._apply_layout()
+                self.draw()
+            elif key == "usage:report":
+                self._open_usage_report()
+            else:
+                self._toggle_usage_budget_mute()
             return True
         if panel != "clock" or not key.startswith("tmr_"):
             return False
@@ -4556,46 +4573,81 @@ class UsagePet:
         day = self._usage_budget_day()
         muted = budget.get("muted_day") == day
         show_estimate = self.usage_state.get("estimate_cost", False)
-        button_y = y + (230 if show_estimate else 210)
+        expanded = getattr(self, "_grok_details_open", False)
+        compact_details = expanded and self._grok_details_compact
+        detail_height = GROK_DETAILS_H if expanded and not compact_details else 0
+        button_y = y + (230 if show_estimate else 210) + detail_height
+        footer_hits = []
         if limit:
             mute = (left, button_y, left + 116, button_y + 24)
             key = "usage:budget_mute"
             label = tr(lang, "usage.budget_unmute", "取消今日静音") if muted else tr(lang, "usage.budget_mute", "今日静音")
             ui_kit.panel_button(c, skin, mute, label, self._hover == key,
                                 getattr(self, "_press_hit", None) == key, self._panel_focus == key)
-            self._panel_hits.append((key, *mute))
+            footer_hits.append((key, *mute))
         button = (right - 116, button_y, right, button_y + 24)
         label = tr(lang, "usage.report_preparing", "正在生成报表…") if busy else tr(lang, "usage.report", "打开报表 ›")
         ui_kit.panel_button(c, skin, button, label, self._hover == "usage:report",
                              getattr(self, "_press_hit", None) == "usage:report", self._panel_focus == "usage:report",
                              disabled=busy or self._preview_mode)
-        self._panel_hits.append(("usage:report", *button))
-        def detail(y_offset: int, caption: str, amount: str = "") -> None:
-            c.create_text(left, y + y_offset, anchor="nw", text=caption,
-                          fill=colors["text_muted"], font=skin.font("small"))
+        footer_hits.append(("usage:report", *button))
+
+        caption_font = (skin.family, -11)
+        amount_font = (skin.digits, -12)
+
+        def detail(y_offset: int, caption: str, amount: str = "", *, min_left: int | None = None) -> None:
+            caption_right = right
             if amount:
-                c.create_text(right, y + y_offset, anchor="ne", text=amount,
-                              fill=colors["data_text"], font=(skin.digits, -ui_tokens.TYPE_SIZE["body"], "bold"))
+                item = c.create_text(right, y + y_offset, anchor="ne", text=amount,
+                                     fill=colors["data_text"], font=amount_font)
+                caption_right = c.bbox(item)[0] - 6
+                if min_left is not None and caption_right < min_left:
+                    c.delete(item)
+            if caption:
+                item = c.create_text(left, y + y_offset, anchor="nw", text=caption,
+                                     fill=colors["text_muted"], font=caption_font)
+                edge = c.bbox(item)[2]
+                if edge > caption_right:
+                    visible = max(1, (caption_right - left) * len(caption) // (edge - left) - 1)
+                    c.itemconfigure(item, text=caption[:visible].rstrip() + "…")
+                    while visible > 1 and c.bbox(item)[2] > caption_right:
+                        visible -= 1
+                        c.itemconfigure(item, text=caption[:visible].rstrip() + "…")
 
-        grok, missing, cursor = view.spend if view is not None else (None, 0, 0)
-        grok_label = tr(lang, "usage.grok_spend", "Grok Build 历史")
-        if missing:
-            grok_label += " · " + tr(lang, "usage.grok_spend_partial", "{count} 轮无金额", count=missing)
-        detail(150, grok_label, local_usage_sources.format_cost(grok, compact=True))
-
-        cursor_amount = ""
-        if view is not None and view.cursor_cost is not None:
-            cursor_status = tr(lang, "usage.cursor_csv_spend", "Cursor CSV")
-            cursor_amount = local_usage_sources.format_cost(view.cursor_cost, compact=True)
-        elif view is not None and view.cursor_imported:
-            cursor_status = tr(lang, "usage.cursor_csv_empty", "Cursor CSV · 文件中无金额")
-        elif cursor:
-            cursor_status = tr(lang, "usage.cursor_spend_tokens", "Cursor · 已记录 {count} 轮，未提供金额", count=cursor)
-        elif self.usage_state.get("cursor_capture"):
-            cursor_status = tr(lang, "usage.cursor_spend_wait", "Cursor · 等待桌面 Agent 完成一轮")
-        else:
-            cursor_status = tr(lang, "usage.cursor_spend_off", "Cursor · 本地采集未开启")
-        detail(166, cursor_status, cursor_amount)
+        terminal, missing, desktop = view.spend if view is not None else (None, 0, 0)
+        csv_cost = view.cursor_cost if view else None
+        csv_imported = view.cursor_imported if view else False
+        terminal_label = tr(lang, "usage.grok_terminal", "终端")
+        key = "usage:grok_details"
+        header_y = 76 if compact_details else 144
+        bounds = (left, y + header_y, left + 120, y + header_y + 24)
+        ui_kit.panel_button(c, skin, bounds, f"Grok Build {'▾' if expanded else '▸'}", self._hover == key,
+                            getattr(self, "_press_hit", None) == key, self._panel_focus == key)
+        self._panel_hits.append((key, *bounds))
+        self._panel_hits.extend(footer_hits)
+        cost = local_usage_sources.format_cost
+        if expanded:
+            if missing:
+                terminal_label += " · " + tr(lang, "usage.grok_spend_partial", "{count} 轮无金额", count=missing)
+            if desktop:
+                desktop_label = tr(lang, "usage.grok_desktop_turns", "桌面 · {count} 轮，仅 Token", count=desktop)
+            elif self.usage_state.get("cursor_capture"):
+                desktop_label = tr(lang, "usage.grok_desktop_wait", "桌面 · 暂无记录")
+            else:
+                desktop_label = tr(lang, "usage.grok_desktop_off", "桌面 · 采集未开启")
+            csv_label = tr(lang, "usage.grok_legacy_csv", "旧 Cursor CSV")
+            if csv_cost is None:
+                csv_label = (tr(lang, "usage.grok_csv_empty", "旧 Cursor CSV · 文件中无金额") if csv_imported
+                             else tr(lang, "usage.grok_csv_unimported", "旧 Cursor CSV · 尚未导入"))
+            detail(header_y + 30, desktop_label)
+            detail(header_y + 49, terminal_label, cost(terminal, compact=True))
+            detail(header_y + 68, csv_label, cost(csv_cost, compact=True) if csv_imported else "")
+            if terminal is not None and csv_cost is not None:
+                detail(header_y + 90, tr(lang, "usage.grok_spend_separate", "金额可能重叠，按来源显示"))
+        elif terminal is not None and csv_cost is None:
+            detail(149, "", f"{terminal_label} · {cost(terminal, compact=True)}", min_left=bounds[2])
+        elif csv_cost is not None and terminal is None:
+            detail(149, "", f"CSV · {cost(csv_cost, compact=True)}", min_left=bounds[2])
         if show_estimate:
             ticks, unpriced = view.estimate if view is not None else (None, ())
             amount = local_usage_sources.format_cost(ticks, compact=True)
@@ -4604,7 +4656,7 @@ class UsagePet:
             estimate_label = tr(lang, "usage.estimate_today", "今日 API 估算（非账单）")
             if ticks is not None and unpriced:
                 estimate_label += " · " + tr(lang, "usage.estimate_partial", "部分模型")
-            detail(182, estimate_label, amount)
+            detail(182 + detail_height, estimate_label, amount)
         if view is None or not view.has_data:
             ui_kit.empty_state(c, skin, left, y + 16, right - left, notice)
             return
@@ -4626,16 +4678,17 @@ class UsagePet:
             label = (tr(lang, "usage.budget_level", "预算 {limit} · 已达 {level}%", limit=fmt(limit), level=level)
                      if level else tr(lang, "usage.budget_label", "预算 {limit}", limit=fmt(limit)))
             c.create_text(right, y + 55, anchor="ne", text=label, fill=colors[tone], font=skin.font("small"))
-        values = tuple(total for _day, total in view.days)
-        self._panel_hits.extend(ui_kit.sparkline(c, skin, left, right, y + 76, 28, values, self._hover))
-        for index, (source, (input_count, write, _read, output)) in enumerate(view.sources):
-            start = left + (index % 2) * (right - left) // 2
-            line = y + 112 + 18 * (index // 2)
-            c.create_rectangle(start, line + 4, start + 6, line + 10, fill=colors[source], outline="")
-            c.create_text(start + 10, line, anchor="nw",
-                          text=f"{ui_tokens.SOURCE_NAMES[source]} {fmt(input_count + write + output)}",
-                          fill=colors["text"], font=skin.font("body"))
-            self._panel_hits.append((f"usage:source:{source}", start, line - 2, start + (right - left) // 2, line + 16))
+        if not compact_details:
+            values = tuple(total for _day, total in view.days)
+            self._panel_hits.extend(ui_kit.sparkline(c, skin, left, right, y + 76, 28, values, self._hover))
+            for index, (source, (input_count, write, _read, output)) in enumerate(view.sources):
+                start = left + (index % 2) * (right - left) // 2
+                line = y + 112 + 18 * (index // 2)
+                c.create_rectangle(start, line + 4, start + 6, line + 10, fill=colors[source], outline="")
+                c.create_text(start + 10, line, anchor="nw",
+                              text=f"{ui_tokens.SOURCE_NAMES[source]} {fmt(input_count + write + output)}",
+                              fill=colors["text"], font=skin.font("body"))
+                self._panel_hits.append((f"usage:source:{source}", start, line - 2, start + (right - left) // 2, line + 16))
         if notice:
             c.create_text(left, button_y - 29, anchor="nw", text=notice, width=right - left,
                           fill=colors["text_muted"], font=skin.font("small"))

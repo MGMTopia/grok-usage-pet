@@ -24,7 +24,7 @@ AI Quota Pet uses your existing local sign-in to query the provider. It does not
 
 ## Local token usage
 
-Choose **Usage** to see today's tokens, cache reads and the seven-day trend from local Claude Code and Codex CLI logs. Export a date range to CSV from the report or from **Settings → Token usage**. In the same settings section, set a daily budget to receive reminders at 80% and 100%. The usage panel can mute reminders until the next day boundary. Grok Build history shows recorded USD amounts, and Cursor Usage CSVs can be imported offline. Optional API-equivalent estimates use bundled rates and are labeled separately. [Local token usage privacy](SECURITY.md#local-token-usage)
+Choose **Usage** to see today's tokens, cache reads and the seven-day trend. Expand **Grok Build** in the panel or report to see desktop records, terminal history, and legacy Cursor CSV data. Terminal and CSV amounts are shown by source. Export a date range from the report or from **Settings → Token usage**. In the same settings section, set a daily budget to receive reminders at 80% and 100%. The usage panel can mute reminders until the next day boundary. Optional API-equivalent estimates use bundled rates and are labeled separately. [Local token usage privacy](SECURITY.md#local-token-usage)
 
 ## Supported plans
 

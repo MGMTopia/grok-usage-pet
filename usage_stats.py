@@ -11,6 +11,7 @@ from pathlib import Path
 
 import cursor_spend
 from info_modules import ModulePermission, ModuleRefreshResult, ModuleSpec
+from local_usage_sources import usage_group
 from token_ledger import ScanResult, TokenLedger, UsageRow
 from ui_tokens import Theme
 from usage_report import write_report
@@ -69,7 +70,7 @@ def summarize(rows: tuple[UsageRow, ...], earliest: int | None, scan: ScanResult
         if day == today:
             if estimate:
                 today_rows.append(row)
-            source_totals = sources[row.source]
+            source_totals = sources[usage_group(row.source)]
             source_totals[0] += row.input
             source_totals[1] += row.cache_write
             source_totals[2] += row.cache_read
