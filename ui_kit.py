@@ -265,6 +265,17 @@ def panel_button(canvas, skin, box, label, hover, pressed, focus, *, selected=Fa
              selected=selected, disabled=disabled)
 
 
+def panel_disclosure(canvas, skin, box, label, *, expanded, hovered, pressed, focus):
+    x0, y0, x1, y1 = box
+    colors = skin.colors
+    canvas.create_line(x0, y0, x1, y0, fill=colors["track"])
+    if focus:
+        canvas.create_rectangle(x0, y0, x1, y1, outline=colors["accent"], width=2)
+    marker = "▾" if expanded else "▸"
+    canvas.create_text(x0 + 4, (y0 + y1) / 2 + int(pressed), anchor="w", text=f"{marker}  {label}",
+                       fill=colors["accent"] if hovered or pressed else colors["text"], font=skin.font("body"))
+
+
 def meter_bar(canvas, box, *, track, fills, rounded, round_rect, loading=None):
     x, y, width, height = box
 

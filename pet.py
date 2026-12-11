@@ -4629,13 +4629,21 @@ class UsagePet:
         csv_imported = view.cursor_imported if view else False
         terminal_label = tr(lang, "usage.grok_terminal", "终端")
         key = "usage:grok_details"
-        header_y = 76 if compact_details else 144
-        bounds = (left, y + header_y, left + 120, y + header_y + 24)
-        ui_kit.panel_button(c, skin, bounds, f"Grok Build {'▾' if expanded else '▸'}", self._hover == key,
-                            getattr(self, "_press_hit", None) == key, self._panel_focus == key)
+        header_y = 76 if compact_details else 148
+        bounds = (left, y + header_y, right, y + header_y + ui_tokens.CLICK_SIZE)
+        ui_kit.panel_disclosure(c, skin, bounds, tr(lang, "usage.spend_details", "花费与来源"), expanded=expanded,
+                               hovered=self._hover == key, pressed=getattr(self, "_press_hit", None) == key,
+                               focus=self._panel_focus == key)
         self._panel_hits.append((key, *bounds))
         self._panel_hits.extend(footer_hits)
         cost = local_usage_sources.format_cost
+        preview = "Grok Build"
+        if not expanded:
+            if terminal is not None and csv_cost is None:
+                preview = f"{terminal_label} · {cost(terminal, compact=True)}"
+            elif csv_cost is not None and terminal is None:
+                preview = f"CSV · {cost(csv_cost, compact=True)}"
+        detail(header_y + 5, "", preview, min_left=left + 120)
         if expanded:
             if missing:
                 terminal_label += " · " + tr(lang, "usage.grok_spend_partial", "{count} 轮无金额", count=missing)
@@ -4654,10 +4662,6 @@ class UsagePet:
             detail(header_y + 68, csv_label, cost(csv_cost, compact=True) if csv_imported else "")
             if terminal is not None and csv_cost is not None:
                 detail(header_y + 90, tr(lang, "usage.grok_spend_separate", "金额可能重叠，按来源显示"))
-        elif terminal is not None and csv_cost is None:
-            detail(149, "", f"{terminal_label} · {cost(terminal, compact=True)}", min_left=bounds[2])
-        elif csv_cost is not None and terminal is None:
-            detail(149, "", f"CSV · {cost(csv_cost, compact=True)}", min_left=bounds[2])
         if show_estimate:
             ticks, unpriced = view.estimate if view is not None else (None, ())
             amount = local_usage_sources.format_cost(ticks, compact=True)

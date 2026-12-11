@@ -90,6 +90,7 @@ _EN = {
     "usage.estimate_partial": "partial",
     "usage.grok_spend": "Grok Build history",
     "usage.grok_spend_partial": "{count} unpriced",
+    "usage.spend_details": "Costs and sources",
     "usage.grok_terminal": "Terminal",
     "usage.grok_desktop_turns": "Desktop · Recorded turns {count} (tokens only)",
     "usage.grok_desktop_wait": "Desktop · no turns recorded yet",
