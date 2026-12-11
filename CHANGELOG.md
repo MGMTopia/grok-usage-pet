@@ -157,7 +157,7 @@ Unified themed windows, flicker-free skin switching, and AI Quota Pet branding. 
 
 ## 0.3.14 — 2026-09-11
 
-Readable settings and complete English UI switching. Git tag: `v0.3.14`.
+Readable settings and complete English UI switching. Merged as PR #14 (`85a92e1`) but never tagged or published as a GitHub Release; the source is marked by the non-release tag `archive/v0.3.14`.
 
 - Replace the overly tall settings page with a category drop-down that shows
   one focused section at a time and leaves more room for explanatory copy.
@@ -293,7 +293,7 @@ Security and release-integrity patch. Git tag: `v0.3.4`.
 
 ## 0.3.3 — 2026-08-31
 
-Quota, animation, launcher, and hardening release. Git tag: `v0.3.3`.
+Quota, animation, launcher, and hardening release. Git tag: `v0.3.3`. It also contains the 0.3.2 changes (Codex 5-hour and weekly quota, local Codex token refresh, no autostart after a manual quit), which were only built locally and never committed or released.
 
 - Add Codex 5-hour and weekly remaining on one bar (dark = 5-hour, light = weekly) from local ChatGPT-login `~/.codex/auth.json`.
 - Refresh Codex OAuth tokens locally; never store Codex tokens in usage snapshots.
