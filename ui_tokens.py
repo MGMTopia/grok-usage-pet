@@ -72,9 +72,8 @@ def theme(style: dict) -> Theme:
     inner = colors["surface_inner"]
     for key in ("text", "text_strong", "text_muted", "accent", "ok", "warn", "danger"):
         threshold = 5.5 if key == "text_muted" else 4.5
-        ink = colors[key]
-        colors[key] = _legible(ink, surface, threshold)
-        colors[f"{key}_inner"] = _legible(ink, inner, threshold)
+        colors[key] = _legible(colors[key], surface, threshold)
+        colors[f"{key}_inner"] = _legible(colors[key], inner, threshold)
     colors["data_text"] = _legible(colors["text"], surface, 6.0)
     colors["data_text_inner"] = _legible(colors["text_inner"], inner, 6.0)
     colors["accent_text"] = _legible(surface, colors["accent_inner"])
