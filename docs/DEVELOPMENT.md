@@ -82,8 +82,9 @@ shipping a new patch, never by deleting a tag or Release.
   their own patch release with an extra smoke run on a clean Windows install,
   unless they fix a security issue.
 - Keep large internal refactors out of releases that also change the UI.
-- Apart from urgent fixes, leave about a week between releases so users are
-  not asked to update repeatedly.
+- Ship at most two or three releases a day, apart from urgent fixes, and
+  batch small same-day fixes into one release so users are not asked to
+  update repeatedly.
 
 Before tagging `vX.Y.Z`:
 
