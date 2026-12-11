@@ -109,3 +109,19 @@ class UsageReportTests(unittest.TestCase):
         self.assertIn('title="USD 87.464322528">USD 87.46', static)
         self.assertIn('title="USD 87.464322528">87.46', static)
         self.assertIn('<dt>Legacy Cursor CSV</dt><dd>No file imported</dd>', static)
+
+    def test_cursor_history_keeps_included_tokens_outside_local_usage(self):
+        cursor = (("2026-12-11 11:36:00", "Included", "grok-bot-default", 159100, None, "Included"),
+                  ("2026-12-11 11:35:00", "Credit", "</script>", None, None, "Free"))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "usage.html"
+            write_report(path, (), theme(pet.style()), "en", 0, True,
+                         cursor_spend=(("2026-12-11", (0, 0, 2)),), cursor_entries=cursor)
+            report = path.read_text(encoding="utf-8")
+        data, _ = report_scripts(report)
+        payload = json.loads(data)
+        self.assertEqual(payload["rows"], [])
+        self.assertEqual(payload["cursorHistory"][0], list(cursor[0][:4]) + ["Included"])
+        self.assertEqual(payload["cursorHistory"][1][2], "</script>")
+        self.assertIn('id="cursor-token-total">159,100', report)
+        self.assertIn('id="cursor-entries"', report)

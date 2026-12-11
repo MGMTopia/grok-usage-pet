@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from cursor_spend import import_export, load_spend
+from cursor_spend import HISTORY_SNAPSHOT, SNAPSHOT, import_export, load_history, load_spend
 
 
 class CursorSpendTests(unittest.TestCase):
@@ -27,3 +27,20 @@ class CursorSpendTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 import_export(source, snapshot)
             self.assertEqual(load_spend(snapshot), (("2026-09-02", (0, 0, 1)),))
+
+    def test_loads_old_summary_and_keeps_only_statistical_columns_on_reimport(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / SNAPSHOT).write_text('[ ["2026-12-11", [0, 0, 2]] ]', encoding="utf-8")
+            self.assertEqual(load_history(root).entries, ())
+            source = root / "usage.csv"
+            source.write_text('Date,Kind,Model,Total Tokens,Cost,Email\n'
+                              '2026-12-11T11:36:04Z,Included,grok-bot-default,"159,100",Included,private@example.test\n'
+                              '2026-12-11T11:35:03Z,Credit,alias,,Free,private@example.test\n', encoding="utf-8")
+            target = root / HISTORY_SNAPSHOT
+            imported = import_export(source, target)
+            self.assertEqual(imported.days, load_spend(root / SNAPSHOT))
+            self.assertEqual(imported.entries, (("2026-12-11 11:36:04", "Included", "grok-bot-default", 159100, None, "Included"),
+                                                ("2026-12-11 11:35:03", "Credit", "alias", None, None, "Free")))
+            self.assertEqual(load_history(root), imported)
+            self.assertNotIn("private", target.read_text(encoding="utf-8"))

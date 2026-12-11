@@ -65,7 +65,7 @@ class UsageStatsTests(unittest.TestCase):
             job, result = module.results.get(timeout=5)
             self.assertEqual(job, "cursor-import")
             self.assertTrue(result.ok)
-            self.assertEqual(result.snapshot, {"cursor_summary": (None, 0, 1), "report": report})
+            self.assertEqual(result.snapshot, {"cursor_summary": (None, 0, 1), "cursor_token_rows": 0, "report": report})
             generated = report.read_text(encoding="utf-8")
             self.assertIn('id="cursor-import-summary">Legacy Cursor CSV · 1 rows', generated)
             self.assertIn("No USD amounts", generated)

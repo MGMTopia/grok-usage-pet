@@ -10,7 +10,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 
-from cursor_spend import summarize_spend
+from cursor_spend import UsageEntry, summarize_spend
 from local_usage_sources import format_cost, spend_overview, usage_group
 from localization import normalize_language, tr
 from snapshot_store import write_text_atomic
@@ -41,6 +41,10 @@ details table { margin-bottom: var(--space-4) }
 .spend-sources dt { font-weight: 600 }
 .spend-sources dd { margin: 0; color: var(--text-muted) }
 .spend-daily :is(th, td):not(:first-child) { text-align: right }
+#cursor-usage-history table :is(td, th):nth-child(4) { text-align: right; font-variant-numeric: tabular-nums }
+#cursor-usage-history fieldset { margin-top: var(--space-3) }
+#cursor-usage-history nav { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) }
+a { color: var(--accent) }
 fieldset { border: 0; padding: 0; display: flex; gap: var(--space-4); flex-wrap: wrap; margin: 0 0 var(--space-4) }
 label { display: inline-flex; gap: 6px; align-items: center; min-height: 24px }
 select, button { font: inherit; background: var(--surface-inner); border: 1px solid var(--outline);
@@ -248,6 +252,54 @@ function render() {
   drawTrend(dates, rows);
   drawHeatmap(dates.slice(-30), rows);
 }
+function showCursorHistory() {
+  if (!data.cursorHistory) return;
+  const filter = byId("cursor-model"), from = byId("cursor-from"), to = byId("cursor-to");
+  const previous = byId("cursor-previous"), next = byId("cursor-next"), pageSize = 25;
+  let page = 0, matches = [];
+  for (const name of [...new Set(data.cursorHistory.map(row => row[2]).filter(Boolean))].sort()) {
+    const option = make("option", name);
+    option.value = name;
+    filter.append(option);
+  }
+  const paint = () => {
+    const start = page * pageSize, pages = Math.max(1, Math.ceil(matches.length / pageSize));
+    const fragment = document.createDocumentFragment();
+    for (const [stamp, kind, model, tokens, cost] of matches.slice(start, start + pageSize)) {
+      const row = make("tr");
+      for (const value of [stamp, kind, model, tokens === null ? "—" : number.format(tokens), cost]) {
+        row.append(make("td", value || "—"));
+      }
+      fragment.append(row);
+    }
+    if (!matches.length) {
+      const row = make("tr"), cell = make("td", data.labels.empty);
+      cell.colSpan = 5;
+      row.append(cell);
+      fragment.append(row);
+    }
+    byId("cursor-entries").replaceChildren(fragment);
+    byId("cursor-page").textContent = `${number.format(page + 1)} / ${number.format(pages)}`;
+    previous.disabled = page === 0;
+    next.disabled = page + 1 === pages;
+  };
+  const applyFilters = () => {
+    matches = data.cursorHistory.filter(([stamp, , model]) => {
+      const day = stamp.slice(0, 10);
+      return (!filter.value || filter.value === model) && (!from.value || day >= from.value) && (!to.value || day <= to.value);
+    });
+    const known = matches.filter(row => row[3] !== null);
+    byId("cursor-filtered-count").textContent = number.format(matches.length);
+    byId("cursor-filtered-tokens").textContent = known.length
+      ? number.format(known.reduce((total, row) => total + BigInt(row[3]), 0n)) : "—";
+    page = 0;
+    paint();
+  };
+  for (const control of [filter, from, to]) control.addEventListener("change", applyFilters);
+  previous.addEventListener("click", () => { page--; paint(); });
+  next.addEventListener("click", () => { page++; paint(); });
+  applyFilters();
+}
 for (const span of [1, 7, 30]) {
   const rows = data.rows.filter(row => row[0] >= dateFromToday(span - 1) && row[0] <= data.today);
   byId("total-" + span).textContent = number.format(rows.reduce((total, row) => total + sum(row), 0));
@@ -256,6 +308,7 @@ for (const span of [1, 7, 30]) {
 for (const id of ["range", "by-source", "show-cache", "hide"]) byId(id).addEventListener("change", render);
 byId("export-csv").addEventListener("click", downloadCSV);
 render();
+showCursorHistory();
 """
 
 
@@ -317,6 +370,7 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
                  hide_projects: bool, *, icon: Path | None = None, scanning: bool = False,
                  cursor_capture: bool = False,
                  cursor_spend: tuple[tuple[str, tuple[int, int, int]], ...] = (),
+                 cursor_entries: tuple[UsageEntry, ...] = (),
                  estimate: bool = False) -> None:
     language = normalize_language(language)
 
@@ -362,6 +416,7 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
     cursor_cost = None
     cursor_status = esc("grok_csv_missing", "尚未导入")
     cursor_receipt = ""
+    cursor_history = ""
     terminal_name = esc("grok_terminal", "终端")
     csv_name = esc("grok_legacy_csv", "旧 Cursor CSV")
     daily_history = []
@@ -377,6 +432,8 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
         cursor_receipt = f'''<p id="cursor-import-summary">{esc("grok_csv_receipt",
             "旧 Cursor CSV · {total} 条 · {start} 至 {end}（UTC） · {amount}", total=f"{csv_priced + csv_unpriced:,}",
             start=cursor_spend[0][0], end=cursor_spend[-1][0], amount=csv_amounts)}</p>'''
+        if not cursor_entries:
+            cursor_history = f'<p>{esc("cursor_reimport", "此前导入只保存了金额摘要。重新导入原 CSV 可查看模型和 Token。")}</p>'
         daily_history.append(f'<h3>{csv_name}</h3>{daily_table(csv_dates, "cursor-cost-days", esc("date_utc", "日期（UTC）"))}')
     spend_note = ""
     if priced_count and cursor_cost is not None:
@@ -412,6 +469,35 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
         f'<td class="cost-value">{_report_amount(ticks)}</td></tr>'
         for source, status, ticks in spend_overview(language, terminal_cost, cursor_cost, source_estimates, estimate_today=False)
     )
+    if cursor_entries:
+        known_tokens = [tokens for _, _, _, tokens, _, _ in cursor_entries if tokens is not None]
+        csv_total = f"{sum(known_tokens):,}" if known_tokens else "—"
+        cursor_receipt += f'<p><a href="#cursor-usage-history">{esc("cursor_history", "Cursor CSV 历史用量")}</a></p>'
+        data["cursorHistory"] = [(stamp, kind, model, tokens, format_cost(ticks, compact=True) if ticks is not None else status)
+                                 for stamp, kind, model, tokens, ticks, status in cursor_entries]
+        cursor_history = f'''<section id="cursor-usage-history">
+<h2>{esc("cursor_history", "Cursor CSV 历史用量")}</h2>
+<p>{esc("cursor_token_total", "CSV Token 合计")} <strong class="cost-value" id="cursor-token-total">{csv_total}</strong>
+ · {esc("cursor_token_rows", "{count} 条有 Token 数", count=f"{len(known_tokens):,}")}</p>
+<p>{esc("cursor_history_scope", "Token 采用导出文件原值，单独展示以避免与本机日志重复统计。")}</p>
+<details><summary>{esc("cursor_entries", "查看逐条记录")}</summary>
+<fieldset>
+<label>{esc("model", "模型")} <select id="cursor-model"><option value="">{esc("all_models", "所有模型")}</option></select></label>
+<label>{esc("date_from", "起始日（UTC）")} <input id="cursor-from" type="date"></label>
+<label>{esc("date_to", "结束日（UTC）")} <input id="cursor-to" type="date"></label>
+</fieldset>
+<p>{esc("cursor_matches", "符合条件的记录")} <span id="cursor-filtered-count"></span>
+ · Token <span id="cursor-filtered-tokens"></span></p>
+<table><thead><tr><th scope="col">{esc("date_utc", "日期（UTC）")}</th><th scope="col">{esc("cursor_kind", "类型")}</th>
+<th scope="col">{esc("model", "模型")}</th><th scope="col">Token</th>
+<th scope="col">{esc("cursor_cost", "金额")}</th></tr></thead><tbody id="cursor-entries"></tbody></table>
+<nav aria-label="{esc("cursor_pages", "CSV 记录分页")}">
+<button type="button" id="cursor-previous">{esc("previous_page", "上一页")}</button>
+<span id="cursor-page" aria-live="polite"></span>
+<button type="button" id="cursor-next">{esc("next_page", "下一页")}</button>
+</nav>
+</details>
+</section>'''
     data["labels"] = {
         "input": label("input", "未命中输入"), "cache_write": label("cache_write", "缓存写入"),
         "cache_read": label("cache_read", "缓存读取"), "output": label("output", "输出"),
@@ -469,6 +555,7 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 {daily_details}
 </details>
 </section>
+{cursor_history}
 {estimate_report}
 <section aria-label="{esc("overview", "用量概览")}">
 <div class="totals">{summary}</div>

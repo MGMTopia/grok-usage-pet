@@ -4278,6 +4278,10 @@ class UsagePet:
                         else:
                             message = tr(self.language, "usage.cursor_import_no_amount",
                                          "CSV 已导入 {total} 条，文件中没有美元金额。", total=f"{missing:,}")
+                        if result.snapshot["cursor_token_rows"]:
+                            message += "\n" + tr(self.language, "usage.cursor_import_token_rows",
+                                                  "{count} 条有 Token，可在报表的 Cursor CSV 历史用量查看。",
+                                                  count=f'{result.snapshot["cursor_token_rows"]:,}')
                         if result.snapshot.get("report"):
                             message += "\n" + tr(self.language, "usage.cursor_import_report_ready", "报表已更新。已打开的页面刷新后可见。")
                         else:

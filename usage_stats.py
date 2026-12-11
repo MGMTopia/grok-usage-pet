@@ -128,9 +128,9 @@ class UsageStatsModule:
             return ModuleRefreshResult(ok=True)
         now = datetime.now(UTC)
         start = int(now.timestamp() // 60) - 9 * 24 * 60
-        cursor = cursor_spend.load_spend(self.data_dir / cursor_spend.SNAPSHOT)
+        cursor = cursor_spend.load_history(self.data_dir)
         view = summarize(self.ledger.rows(start), self.ledger.earliest_minute(), scan, day_start,
-                         now=now, cursor_summary=cursor_spend.summarize_spend(cursor), estimate=estimate)
+                         now=now, cursor_summary=cursor_spend.summarize_spend(cursor.days), estimate=estimate)
         return ModuleRefreshResult(ok=True, snapshot={"view": view})
 
     def request(self, day_start: int, *, estimate: bool = False) -> bool:
@@ -149,8 +149,9 @@ class UsageStatsModule:
     def request_cursor_import(self, path: Path, day_start: int, hide_projects: bool, skin: Theme, language: str,
                               icon: Path, *, cursor_capture: bool = False, estimate: bool = False) -> bool:
         def import_usage():
-            imported = cursor_spend.import_export(path, self.data_dir / cursor_spend.SNAPSHOT)
-            snapshot = {"cursor_summary": cursor_spend.summarize_spend(imported)}
+            imported = cursor_spend.import_export(path, self.data_dir / cursor_spend.HISTORY_SNAPSHOT)
+            snapshot = {"cursor_summary": cursor_spend.summarize_spend(imported.days),
+                        "cursor_token_rows": sum(row[3] is not None for row in imported.entries)}
             try:
                 snapshot["report"] = self._save_report(day_start, hide_projects, skin, language, icon,
                                                        cursor_capture=cursor_capture, estimate=estimate)
@@ -181,9 +182,10 @@ class UsageStatsModule:
         if self._stop.is_set():
             return None
         path = self.data_dir / REPORT
+        cursor = cursor_spend.load_history(self.data_dir)
         write_report(path, rows, skin, language, day_start, hide_projects, icon=icon, scanning=scanning,
                      cursor_capture=cursor_capture, estimate=estimate,
-                     cursor_spend=cursor_spend.load_spend(self.data_dir / cursor_spend.SNAPSHOT))
+                     cursor_spend=cursor.days, cursor_entries=cursor.entries)
         return path
 
     def _start(self, job, action) -> bool:
@@ -210,6 +212,7 @@ class UsageStatsModule:
         if self.busy:
             raise RuntimeError("Usage operation still running")
         (self.data_dir / REPORT).unlink(missing_ok=True)
+        (self.data_dir / cursor_spend.HISTORY_SNAPSHOT).unlink(missing_ok=True)
         (self.data_dir / cursor_spend.SNAPSHOT).unlink(missing_ok=True)
         for suffix in ("", "-journal", "-wal", "-shm"):
             (self.data_dir / (DATABASE + suffix)).unlink(missing_ok=True)
