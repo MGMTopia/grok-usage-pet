@@ -168,6 +168,12 @@ class SkinCatalog:
                         "frames": count,
                         "ms": _bounded_int(cfg.get("ms"), 150, MIN_ANIMATION_MS, MAX_ANIMATION_MS),
                     }
+                    times = cfg.get("frameMs")
+                    if (isinstance(times, list) and len(times) == count
+                            and all(type(ms) is int and MIN_ANIMATION_MS <= ms <= MAX_ANIMATION_MS for ms in times)):
+                        extensions[name]["frameMs"] = tuple(times)
+                    if name == "settle" and cfg.get("mirrorOn") in ("left", "right"):
+                        extensions[name]["mirrorOn"] = cfg["mirrorOn"]
         spec["extensionAnimations"] = extensions
         raw_look = spec.get("look") if isinstance(spec.get("look"), dict) else {}
         raw_rows = raw_look.get("rows") if isinstance(raw_look.get("rows"), list) else [9, 10]

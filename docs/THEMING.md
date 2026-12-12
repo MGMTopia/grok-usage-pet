@@ -69,10 +69,13 @@ themes belong there:
 - `chujiu` — 布偶猫初九
 - `lizhu` — 栗竹 / Lizhu
 
-Lizhu keeps the standard 8×11 atlas in `spritesheet.webp`. Its optional
-`motions.webp` uses the same cell dimensions and contains four rows
-(`peek`, `settle`, `alarm`, `budget`, in that order). The manifest's
-`extensionAnimations` supplies the frame count and duration for each row.
+All five skins keep the standard 8×11 atlas in `spritesheet.webp`.
+The optional `motions.webp` uses the same cell dimensions and four fixed
+rows (`peek`, `settle`, `alarm`, `budget`, in that order). All five skins
+declare all four clips. Peek reverses on pointer exit. Settle plays after a drag. Optional `frameMs` lists one duration per frame in playback order, reversed on exit. Invalid lists fall back to `ms`. For settle, `mirrorOn` (left or right) flips the two opening side poses for the specified drag direction.
+The manifest's `extensionAnimations` supplies the frame count and duration
+per frame in milliseconds for each declared row. Windows packaging checks
+the sheet dimensions, timing and presence of artwork in every declared cell.
 If the extra sheet is absent or invalid, the app uses its standard animations.
 
 Older 初九 drafts (legacy / v3 / archive copies of v4) and experiments live

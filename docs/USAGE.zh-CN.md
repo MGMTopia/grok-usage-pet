@@ -80,7 +80,8 @@ AI Quota Pet 是 Windows 10/11 上的非官方透明桌宠，默认显示 Codex 
 - `旧壳寄居蟹 / CRT Crab`：新装默认主题，适用于包含这套皮肤的版本；
 - `Original / Pip`：经典原创机器人主题；
 - `布偶猫初九`（`skins/chujiu`）：项目原创布偶猫主题；
-- `Megumi Kato`：非官方同人主题，不属于 MIT 代码许可证。
+- `栗竹 / Lizhu`：棕色大熊猫主题，配竹叶圆耳闹钟；
+- `惠 / Megumi`：非官方同人主题，不属于 MIT 代码许可证。
 
 从旧可爱版升级时，v0.3 首次运行会在新目录没有同名文件的前提下，从
 `%LOCALAPPDATA%\GrokUsagePetKawaii` 复制设置和最近额度快照到

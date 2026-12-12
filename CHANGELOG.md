@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.6.6 — 2026-12-12
+
+- All five skins now ease into pointer tracking, settle after a drag and have separate timer and budget reactions. Alarm sounds and banners still trigger on time while the character finishes its movement.
+- Chujiu keeps a steadier size and ground position when looking around, crouching and resting. Pip stays grounded when deflating, and CRT Crab has a smoother landing.
+- Lizhu has bamboo-green panels, cream cards and a chestnut clock with round ears. Its animation art and timing are unchanged.
+- The optional fan theme is now listed as 惠 / Megumi. Existing skin selections carry over.
+- Windows builds check all declared motion sheets, frame timings and occupied cells. Older skin packs still work without extra sheets.
+
 ## 0.6.2 — 2026-12-12
 
 Lizhu has a more consistent palette across its animations. Git tag: `v0.6.2`.

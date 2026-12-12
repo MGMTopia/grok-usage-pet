@@ -130,21 +130,37 @@ def _countdown_arc(c, cx: float, cy: float, r: float, view: dict, color: str) ->
 
 
 def _draw_bamboo_clock(c, cx, cy, radius, ui, view, hour_deg, minute_deg, second_deg, accent) -> None:
-    ink, green = ui["label"], ui["accent"]
+    # Leave space above the preset buttons, including during the lateral shake.
+    cy -= 6
+    ink, green, shell = ui["label"], ui["accent"], ui["bubble_outline"]
+    cream = ui["inner"]
+    honey = _mix(shell, cream, .38)
+    rim = accent if view.get("timer_ringing") else shell
     for sign in (-1, 1):
-        c.create_line(cx + 12 * sign, cy + 14, cx + 18 * sign, cy + 27, fill=green, width=5)
-    c.create_oval(cx - radius, cy - radius, cx + radius, cy + radius, fill=green, outline=ink, width=2)
-    r = radius - 4
-    c.create_oval(cx - r, cy - r, cx + r, cy + r, fill=ui["inner"], outline=ui["bubble_outline"], width=2)
-    _countdown_arc(c, cx, cy, r - 3, view, accent)
-    for quarter in range(4):
-        angle = quarter * math.pi / 2
-        x, y = cx + (r - 7) * math.cos(angle), cy + (r - 7) * math.sin(angle)
-        c.create_rectangle(x - 1, y - 1, x + 1, y + 1, fill=ink, outline="")
-    _alarm_hand(c, cx, cy, r * .43, hour_deg, ink, 3)
-    _alarm_hand(c, cx, cy, r * .63, minute_deg, green, 2)
-    _alarm_hand(c, cx, cy, r * .69, second_deg, accent, 1)
-    c.create_oval(cx - 2, cy - 2, cx + 2, cy + 2, fill=ink, outline="")
+        x, y = cx + 17*sign, cy - 17
+        c.create_oval(x-9, y-9, x+9, y+9, fill=rim, outline=ink, width=2)
+        c.create_oval(x-5, y-5, x+5, y+5, fill=honey, outline="")
+        x = cx + 12*sign
+        c.create_oval(x-6, cy+17, x+6, cy+25, fill=shell, outline=ink)
+    # Two small bamboo leaves sit between the ears, clear of the dial.
+    c.create_polygon(cx, cy-21, cx-8, cy-25, cx-10, cy-32, cx-3, cy-29,
+                     fill=green, outline=ink)
+    c.create_polygon(cx, cy-21, cx+3, cy-28, cx+11, cy-30, cx+7, cy-24,
+                     fill=_mix(green, cream, .28), outline=green)
+    r = radius - 1
+    c.create_oval(cx-r, cy-r, cx+r, cy+r, fill=rim, outline=ink, width=2)
+    r -= 3
+    c.create_oval(cx-r, cy-r, cx+r, cy+r, fill=cream, outline=honey)
+    _countdown_arc(c, cx, cy, r-2, view, accent)
+    for i in range(12):
+        theta = math.pi*i/6
+        x, y = cx + 14*math.sin(theta), cy - 14*math.cos(theta)
+        size = 1.5 if i % 3 == 0 else .8
+        c.create_oval(x-size, y-size, x+size, y+size, fill=ink if i%3 == 0 else honey, outline="")
+    _alarm_hand(c, cx, cy, 8, hour_deg, ink, 3)
+    _alarm_hand(c, cx, cy, 12, minute_deg, green, 2)
+    _alarm_hand(c, cx, cy, 15, second_deg, ui["bar_low"], 1)
+    c.create_oval(cx-2, cy-2, cx+2, cy+2, fill=honey, outline=ink)
 
 
 def _draw_crt_clock(c, cx, cy, radius, ui, view, tick, hour_deg, minute_deg, second_deg) -> None:
