@@ -48,6 +48,12 @@
     "columns": 8,
     "rows": 11
   },
+  "extensionAnimations": {
+    "peek": { "frames": 8, "ms": 90, "frameMs": [80, 80, 80, 120, 120, 80, 80, 80] },
+    "settle": { "frames": 8, "ms": 80, "frameMs": [80, 80, 80, 120, 80, 80, 80, 80] },
+    "alarm": { "frames": 7, "ms": 120 },
+    "budget": { "frames": 5, "ms": 135 }
+  },
   "animations": {
     "idle": {
       "row": 0,
@@ -71,8 +77,8 @@
     },
     "jumping": {
       "row": 4,
-      "frames": 5,
-      "ms": 120
+      "frames": 6,
+      "ms": 100
     },
     "failed": {
       "row": 5,

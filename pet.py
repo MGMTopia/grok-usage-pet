@@ -284,6 +284,7 @@ ANIMATIONS = {
     "running": (7, 6),
     "review": (8, 6),
 }
+CLIP_TIMINGS = {}
 ANIM_MS = {
     "idle": 260,
     "running-right": 110,
@@ -321,6 +322,19 @@ def _frame_clock_steps(accumulator_ms: float, elapsed_ms: float, delay_ms: int) 
     total = max(0.0, float(accumulator_ms)) + elapsed
     steps = int(total // delay)
     return steps, total - steps * delay
+
+
+def _clip_steps(accumulator, elapsed, durations, index, reverse):
+    """Carry unused time through unequal holds, stopping at the clip boundary."""
+    remaining = accumulator + min(MAX_ANIM_ELAPSED_MS, max(0, elapsed))
+    start = index
+    while index < len(durations):
+        delay = durations[-1-index if reverse else index]
+        if remaining < delay:
+            break
+        remaining -= delay
+        index += 1
+    return index - start, remaining
 
 
 def quota_fetch_oneshot(
@@ -470,6 +484,7 @@ def active_skin_id() -> str:
 
 
 def activate_skin(skin_id: str) -> str:
+    global CLIP_TIMINGS
     global ASSETS, CELL_W, CELL_H, SPRITE_W, SPRITE_H, ATLAS_SIZE, ATLAS_NAME, ANIMATIONS, ANIM_MS, LOOK_ROWS, _ACTIVE_STYLE, SPRITE_EDGE_MODE
     if not skin_ready(skin_id):
         skin_id = DEFAULT_SKIN_ID
@@ -492,6 +507,8 @@ def activate_skin(skin_id: str) -> str:
     if parsed:
         ANIMATIONS = parsed
     ms.update({name: cfg["ms"] for name, cfg in spec["extensionAnimations"].items()})
+    CLIP_TIMINGS = {name: cfg["frameMs"] for name, cfg in spec["extensionAnimations"].items()
+                    if "frameMs" in cfg}
     if ms:
         ANIM_MS = ms
     look = spec.get("look") or {}
@@ -971,7 +988,7 @@ def load_atlas_frames() -> dict[str, list]:
     dh = SPRITE_H
     resample = Image.Resampling.NEAREST
     frames: dict[str, list] = {}
-    def load_row(source, row: int, count: int) -> list:
+    def load_row(source, row: int, count: int, *, mirror=False) -> list:
         clip = []
         for column in range(count):
             box = (
@@ -981,6 +998,8 @@ def load_atlas_frames() -> dict[str, list]:
                 (row + 1) * CELL_H,
             )
             im = source.crop(box)
+            if mirror:
+                im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
             if (dw, dh) != (CELL_W, CELL_H):
                 im = im.resize((dw, dh), resample)
             clip.append(_to_photo(im))
@@ -1000,6 +1019,9 @@ def load_atlas_frames() -> dict[str, list]:
         if source is not None:
             for name, cfg in extras.items():
                 frames[name] = load_row(source, cfg["row"], cfg["frames"])
+                if "mirrorOn" in cfg:
+                    frames["_settle_" + cfg["mirrorOn"]] = load_row(
+                        source, cfg["row"], min(2, cfg["frames"]), mirror=True)
     looks: list = []
     for row, count in LOOK_ROWS:
         looks.extend(load_row(atlas, row, count))
@@ -2489,7 +2511,7 @@ class UsagePet:
         dx = px - cx
         dy = py - cy
         dist = math.hypot(dx, dy)
-        active = self._anim == "look" and self._look_target is not None
+        active = self._anim in {"peek", "look"} and self._look_target is not None
         min_dist, max_dist = LOOK_STAY_DISTANCE if active else LOOK_ENTER_DISTANCE
         if dist < min_dist or dist > max_dist:
             return None
@@ -2511,14 +2533,20 @@ class UsagePet:
         previous = getattr(self, "_look_target", None)
         self._look_target = self._look_index()
         if "peek" in self._anims and not self._drag:
-            if previous is None and self._look_target is not None and self._oneshot is None:
+            if self._look_target is not None:
+                self._peek_heading = self._look_target
+            elif self._anim == "look":
+                self._peek_heading = getattr(self, "_look_frame", previous)
+            if self._anim == "peek" and self._oneshot == "peek":
+                # Turn around on the displayed frame, even on rapid re-entry.
+                reverse = self._look_target is None
+                if reverse != self._reverse_oneshot:
+                    self._frame = len(self._anims["peek"]) - 1 - self._frame
+                    self._reverse_oneshot = reverse
+            elif previous is None and self._look_target is not None and self._oneshot is None:
                 self._play_oneshot("peek")
-            elif previous is not None and self._look_target is None and self._anim in {"peek", "look"}:
-                if self._oneshot in (None, "peek"):
-                    index = self._frame if self._anim == "peek" else len(self._anims["peek"]) - 1
-                    self._play_oneshot("peek", reverse=True)
-                    if self._anim == "peek":
-                        self._frame = len(self._anims["peek"]) - 1 - index
+            elif previous is not None and self._look_target is None and self._anim in {"peek", "look"} and self._oneshot is None:
+                self._play_oneshot("peek", reverse=True)
         resolved = resolve_animation_state(
             dragging=bool(self._drag),
             drag_dx=getattr(self, "_drag_dx", 0),
@@ -2542,8 +2570,21 @@ class UsagePet:
         frames = self._anims.get(self._anim) or self._anims.get("idle") or []
         if frames:
             index = self._frame % len(frames)
+            if self._anim == "settle":
+                opening = self._anims.get("_settle_" + getattr(self, "_settle_direction", ""), ())
+                if index < len(opening):
+                    return opening[index]
             if self._anim == "peek" and getattr(self, "_reverse_oneshot", False):
                 index = len(frames) - 1 - index
+            if self._anim == "peek" and "peek" in CLIP_TIMINGS and index >= len(frames) - 2:
+                # Follow a side gaze through the existing three-quarter poses.
+                # On exit, follow the same path back from the last visible angle.
+                heading = getattr(self, "_peek_heading", None)
+                if heading is not None and len(getattr(self, "_looks", ())) >= LOOK_SECTORS:
+                    angle = (heading + 8) % 16 - 8
+                    if 3 <= abs(angle) <= 5:
+                        step = round(abs(angle) * (index - len(frames) + 3) / 3)
+                        return self._looks[step if angle > 0 else -step]
             return frames[index]
         mood = self.mood()
         return self._photos.get(mood) or self._photos.get("idle")
@@ -2731,6 +2772,7 @@ class UsagePet:
         self.root.geometry(f"+{new_x}+{new_y}")
 
     def on_release(self, event) -> None:
+        last_dx = getattr(self, "_drag_dx", 0)
         press = getattr(self, "_press_root", None)
         hit = getattr(self, "_press_hit", None)
         self._drag = None
@@ -2744,6 +2786,7 @@ class UsagePet:
             if not moved and self._run_panel_action(hit):
                 return
             if moved and "settle" in self._anims:
+                self._settle_direction = "left" if (last_dx or dx) < 0 else "right"
                 self._play_oneshot("settle")
         self._apply_layout()
         self.persist()
@@ -2935,7 +2978,7 @@ class UsagePet:
         self._show_alarm_banner()
 
     def _play_alarm_pulse(self) -> None:
-        if self._drag:
+        if self._drag or self._oneshot:
             return
         if "alarm" in self._anims:
             self._play_oneshot("alarm")
@@ -4512,12 +4555,13 @@ class UsagePet:
                         self._look_target,
                     )
             elif frames:
-                delay = ANIM_MS.get(name, 200)
-                steps, self._frame_acc = _frame_clock_steps(
-                    self._frame_acc,
-                    elapsed_ms,
-                    delay,
-                )
+                timing = CLIP_TIMINGS.get(name)
+                if timing and len(timing) == len(frames) and self._oneshot == name:
+                    steps, self._frame_acc = _clip_steps(
+                        self._frame_acc, elapsed_ms, timing, self._frame, self._reverse_oneshot)
+                else:
+                    steps, self._frame_acc = _frame_clock_steps(
+                        self._frame_acc, elapsed_ms, ANIM_MS.get(name, 200))
                 last = len(frames) - 1
                 if steps and self._oneshot == name and name in ONESHOT_ANIMS:
                     next_frame = self._frame + steps

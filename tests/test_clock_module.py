@@ -138,7 +138,7 @@ class AlarmClockStyleTests(unittest.TestCase):
         import pet
 
         cx, cy, radius = 100.0, 100.0, 24
-        for skin in ("original", "megumi-kato", "crt-crab", "chujiu"):
+        for skin in ("original", "megumi-kato", "crt-crab", "chujiu", "lizhu"):
             ui = pet.resolve_theme(pet.load_skin_spec(skin)["theme"])
             for ringing in (False, True):
                 view = {"timer_mode": "countdown", "progress": 0.6, "timer_ringing": ringing,
@@ -153,6 +153,9 @@ class AlarmClockStyleTests(unittest.TestCase):
                     self.assertLessEqual(max(xs), cx + 6 + 34, skin)
                     self.assertGreaterEqual(min(xs), cx - 6 - 35, skin)
                     self.assertGreaterEqual(min(ys), cy - 44, skin)
+                    if skin == "lizhu":
+                        # First preset starts at y + 99, 22 px below the dial origin.
+                        self.assertLess(max(ys) + 1, cy + 22)
 
 
 if __name__ == "__main__":
