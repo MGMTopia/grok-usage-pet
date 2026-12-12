@@ -223,7 +223,7 @@ class SourceSmokeTests(unittest.TestCase):
             with mock.patch.object(pet, "_to_photo", side_effect=lambda image: image):
                 frames = pet.load_atlas_frames()
             self.assertEqual(len(frames["_looks"]), 16)
-            for name, count in {"peek": 6, "settle": 5, "alarm": 6, "budget": 5}.items():
+            for name, count in {"peek": 6, "settle": 6, "alarm": 6, "budget": 5}.items():
                 self.assertEqual(len(frames[name]), count)
                 self.assertTrue(all(frame.getchannel("A").getbbox() for frame in frames[name]))
             with mock.patch.object(pet.SKIN_CATALOG, "extension_path", return_value=None), mock.patch.object(
