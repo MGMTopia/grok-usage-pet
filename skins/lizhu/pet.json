@@ -104,8 +104,8 @@
       "ms": 135
     },
     "settle": {
-      "frames": 5,
-      "ms": 100
+      "frames": 6,
+      "ms": 90
     },
     "alarm": {
       "frames": 6,
