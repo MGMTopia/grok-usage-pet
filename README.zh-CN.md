@@ -14,7 +14,7 @@
 
 ## 安装
 
-1. 从[最新版发布页](https://github.com/MGMTopia/grok-usage-pet/releases/latest)下载 Windows ZIP。v0.6.6 包名为 **`GrokUsagePet-v0.6.6-Windows-x64.zip`**，支持 Windows 10/11 x64，无需安装 Python。
+1. 从[最新版发布页](https://github.com/MGMTopia/grok-usage-pet/releases/latest)下载 Windows ZIP。v0.6.7 包名为 **`GrokUsagePet-v0.6.7-Windows-x64.zip`**，支持 Windows 10/11 x64，无需安装 Python。
 2. 解压**整个文件夹**（含 `_internal`），双击 `GrokUsagePet.exe`。
 3. 在本机登录你使用的工具。Codex 用 `codex login` 登录 ChatGPT 账号，Claude Code 在会话中输入 `/login` 登录 Claude 订阅账号。登录后可右键寄居蟹选择「刷新」。
 

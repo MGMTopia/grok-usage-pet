@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.7 — 2026-12-12
+
+Grok Build and Grok Bot usage from a Cursor CSV export now appears in the usage charts, with clear guidance on how to export it. Git tag: `v0.6.7`.
 
 - An imported Cursor usage CSV now counts toward the daily trend, model ranking and source share: grok-bot models as Grok Bot, which has its own quota on the same plan, and the rest as Grok Build. It keeps the export's uncached input, cache write, cache read and output columns, so the main figure still leaves out cache reads. Desktop hook rows for the period the CSV covers are dropped, so nothing is counted twice. Import the original CSV again once: earlier imports kept only totals.
 - Grok Build and Grok Bot are left out of API estimates; they have recorded amounts or are included in a plan.

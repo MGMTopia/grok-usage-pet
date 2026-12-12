@@ -1,7 +1,7 @@
 AI Quota Pet / AI 额度桌宠
 ==============
 
-版本：0.6.6（v0.6.6）
+版本：0.6.7（v0.6.7）
 
 桌宠默认显示 Codex 和 Claude Code 订阅的 5 小时及周额度。
 The X Subscription 的共享周额度暂不支持自动查询，请到 https://grok.com/dashboard/usage 查看。
@@ -14,7 +14,7 @@ The X Subscription 的共享周额度暂不支持自动查询，请到 https://g
 
 即插即用
 --------
-1. 解压整个「GrokUsagePet-v0.6.6-Windows-x64」文件夹，不要只拷贝 exe。
+1. 解压整个「GrokUsagePet-v0.6.7-Windows-x64」文件夹，不要只拷贝 exe。
 2. 本机先登录一次（登哪个就显示哪条；不必一直开着软件）：
    - Codex：本机 ChatGPT 登录过 Codex（codex login），不要用纯 API Key 模式
    - Claude：Claude Code 订阅登录（claude /login）。纯 API Key 没有剩余百分比
