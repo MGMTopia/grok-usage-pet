@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import ui_kit
 import ui_tokens
 import usage_stats
-from local_usage_sources import format_cost, spend_overview
+from local_usage_sources import format_cost, hook_note, spend_overview, terminal_note
 from localization import tr
 
 PAD_X = 16
@@ -79,11 +79,13 @@ def spend(view, *, today: bool, capture: bool, estimate: bool, language: str) ->
     if grok:
         terminal_label = tr(language, "usage.grok_terminal", "终端") + " · " + (
             tr(language, "usage.grok_spend_partial", "{count} 轮无金额", count=missing) if missing
-            else tr(language, "usage.grok_history_in_report", "在报表查看历史"))
+            else terminal_note(language, view.grok_last_minute, view.grok_unrecorded, short=True)
+            or tr(language, "usage.grok_history_in_report", "在报表查看历史"))
         if desktop:
             desktop_status = tr(language, "usage.grok_desktop_turns", "{count} 轮，仅 Token", count=desktop)
         elif capture:
-            desktop_status = tr(language, "usage.grok_desktop_wait_today", "今日暂无记录")
+            desktop_status = (hook_note(language, True, view.hook_stats)
+                              or tr(language, "usage.grok_desktop_wait_today", "今日暂无记录"))
         else:
             desktop_status = tr(language, "usage.grok_desktop_off", "采集未开启")
         desktop_label = tr(language, "usage.grok_desktop", "桌面（原 Cursor）") + " · " + desktop_status

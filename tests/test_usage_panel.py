@@ -1,4 +1,5 @@
 import itertools
+from dataclasses import replace
 import tempfile
 import unittest
 from datetime import UTC, date, datetime, timedelta
@@ -120,9 +121,12 @@ class DrawTests(unittest.TestCase):
             skin = ui_tokens.theme(pet.style())
             for language, grok_seen, estimate, grok_open, limit in itertools.product(
                     ("zh-CN", "en"), (False, True), (False, True), (False, True), (None, 500_000)):
+                # English runs show the longest notes: last Grok record and a silent hook.
                 current = view(WITH_GROK if grok_seen else TWO_TOOLS, grok_seen=grok_seen,
-                               today_spend=(126 * 10**9, 1, 3) if grok_seen else (None, 0, 0),
+                               today_spend=(126 * 10**9, int(language != "en"), 0 if language == "en" else 3)
+                               if grok_seen else (None, 0, 0),
                                cursor=(275 * 10**8, 4, 1) if grok_seen else (None, 0, 0))
+                current = replace(current, grok_last_minute=29_800_000, grok_unrecorded=12, hook_stats=(37, 0, 1))
                 block = spend_for(current, capture=grok_seen, estimate=estimate, language=language)
                 canvas, layout, (x0, x1, top), hits = self._draw(skin, current, block, grok_open=grok_open,
                                                                 language=language, limit=limit)

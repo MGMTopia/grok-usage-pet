@@ -11,7 +11,8 @@ CLICK_SIZE = 24
 PANEL_MIN_WIDTH = 292
 PANEL_WIDTH = 320
 TOOLTIP_MS = 400
-SOURCE_NAMES = {"claude_code": "Claude Code", "codex": "Codex", "grok_build": "Grok Build", "cursor_ide": "Cursor"}
+SOURCE_NAMES = {"claude_code": "Claude Code", "codex": "Codex", "grok_build": "Grok Build", "cursor_ide": "Cursor",
+                "cursor_csv": "Cursor CSV"}
 
 _COLOR_KEYS = {
     "surface": "bubble_fill", "surface_inner": "inner", "outline": "bubble_outline",
@@ -84,6 +85,7 @@ def theme(style: dict) -> Theme:
     colors["codex"] = legible("#7c65da", surface)
     colors["grok_build"] = legible("#006b81", surface)
     colors["cursor_ide"] = legible("#237a53", surface)
+    colors["cursor_csv"] = colors["cursor_ide"]
     # Token kinds use the skin's own chart colors so the report matches the
     # panel's sparkline: neutral bars for usage, the accent for output.
     colors["input"] = colors["text_muted"]

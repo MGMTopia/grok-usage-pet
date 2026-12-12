@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 
 from cursor_spend import UsageEntry, summarize_spend
-from local_usage_sources import format_cost, spend_overview, usage_group
+from local_usage_sources import format_cost, hook_note, spend_overview, terminal_note, usage_group
 from localization import normalize_language, tr
 from snapshot_store import write_text_atomic
 from token_ledger import UsageRow, usage_day
@@ -371,7 +371,7 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
                  cursor_capture: bool = False,
                  cursor_spend: tuple[tuple[str, tuple[int, int, int]], ...] = (),
                  cursor_entries: tuple[UsageEntry, ...] = (),
-                 estimate: bool = False) -> None:
+                 estimate: bool = False, status: dict | None = None) -> None:
     language = normalize_language(language)
 
     def label(key, zh, **values):
@@ -398,13 +398,18 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
     terminal_cost = sum(ticks for _, ticks, _, _ in cost_days) if priced_count else None
     terminal_status = (esc("grok_turn_counts", "{priced} 轮有金额 · {missing} 轮缺金额",
                            priced=priced_count, missing=missing_count) if cost_days else esc("grok_no_terminal", "暂无终端记录"))
+    status = status or {}
+    note = terminal_note(language, status.get("grok_last_minute"), status.get("grok_unrecorded", 0))
+    if note:
+        terminal_status += f" · {html.escape(note)}"
 
     desktop_rows = [row for row in rows if row.source == "cursor_ide"]
     desktop_turns = sum(row.calls for row in desktop_rows)
     if desktop_turns:
         desktop_status = tr(language, "usage.grok_desktop_turns", "{count} 轮，仅 Token", count=desktop_turns)
     elif cursor_capture:
-        desktop_status = tr(language, "usage.grok_desktop_wait", "暂无记录")
+        desktop_status = (hook_note(language, True, status.get("hook_stats", (0, 0, None)))
+                          or tr(language, "usage.grok_desktop_wait", "暂无记录"))
     else:
         desktop_status = tr(language, "usage.grok_desktop_off", "采集未开启")
 
@@ -485,7 +490,8 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 <h2>{esc("cursor_history", "Cursor CSV 历史用量")}</h2>
 <p>{esc("cursor_token_total", "CSV Token 合计")} <strong class="cost-value" id="cursor-token-total">{csv_total}</strong>
  · {esc("cursor_token_rows", "{count} 条有 Token 数", count=f"{len(known_tokens):,}")}</p>
-<p>{esc("cursor_history_scope", "Token 采用导出文件原值，单独展示以避免与本机日志重复统计。")}</p>
+{"" if any(row.source == "cursor_csv" for row in rows) else f'<p id="cursor-reimport-split">{esc("cursor_reimport_split", "这份导入来自旧版本，只保存了合计。重新导入原 CSV 后才会计入趋势和排行。")}</p>'}
+<p>{esc("cursor_history_scope", "合计采用导出文件的 Total Tokens，含缓存读取。重新导入后，各列会计入每日趋势和排行（归入 Grok Build），并替代同一时段的桌面采集，不重复统计。")}</p>
 <details><summary>{esc("cursor_entries", "查看逐条记录")}</summary>
 <fieldset>
 <label>{esc("model", "模型")} <select id="cursor-model"><option value="">{esc("all_models", "所有模型")}</option></select></label>

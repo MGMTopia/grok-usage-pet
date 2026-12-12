@@ -14,6 +14,7 @@ from decimal import Decimal
 from pathlib import Path, PureWindowsPath
 
 from localization import tr
+from snapshot_store import write_text_atomic
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS local_turns (
@@ -32,7 +33,8 @@ MAX_FILE_BYTES = 8 * 1024 * 1024
 
 
 def usage_group(source: str) -> str:
-    return "grok_build" if source == "cursor_ide" else source
+    """Grok Build's desktop source (formerly Cursor) and its CSV export count as Grok Build."""
+    return "grok_build" if source in ("cursor_ide", "cursor_csv") else source
 
 
 def format_cost(ticks: int | None, *, compact: bool = False) -> str:
@@ -133,6 +135,45 @@ def _grok_turn(db, row, project):
     _insert(db, "grok_build", identity, minute, model, project, counts, cost)
 
 
+def grok_unrecorded_sessions(root: Path | None) -> int:
+    """Sessions newer than the last one with usage.json that have none.
+
+    Newer Grok Build releases stopped writing per-turn usage, so their
+    sessions leave nothing to count; only folder names and times are read.
+    """
+    if root is None or not root.is_dir():
+        return 0
+    try:
+        sessions = [(path.stat().st_mtime, (path / "usage.json").is_file())
+                    for path in root.glob("*/*") if path.is_dir() and not path.is_symlink()]
+    except OSError:
+        return 0
+    last = max((mtime for mtime, recorded in sessions if recorded), default=None)
+    return sum(1 for mtime, recorded in sessions if not recorded and (last is None or mtime > last))
+
+
+def terminal_note(language, last_minute: int | None, unrecorded: int, *, short: bool = False) -> str:
+    """Say why Grok Build terminal usage stops instead of only showing "no records"."""
+    if not unrecorded:
+        return ""
+    if last_minute is None:
+        return tr(language, "usage.grok_unrecorded", "{count} 个会话未写入用量", count=unrecorded)
+    when = datetime.fromtimestamp(last_minute * 60, UTC).astimezone()
+    day = f"{when.month}-{when.day}" if short else when.date().isoformat()
+    return tr(language, "usage.grok_last_record", "最近记录 {day}，之后 {count} 个会话未写入用量",
+              day=day, count=unrecorded)
+
+
+def hook_note(language, capture: bool, stats: tuple[int, int, int | None]) -> str:
+    """Tell apart a hook that never runs from one that runs without token counts."""
+    calls, with_tokens, _last = stats
+    if not capture or with_tokens:
+        return ""
+    if not calls:
+        return tr(language, "usage.hook_never_ran", "Hook 尚未运行")
+    return tr(language, "usage.hook_no_tokens", "Hook 已运行 {count} 次，均未带 Token", count=calls)
+
+
 def scan_grok(db, root: Path, budget: int, cancelled) -> tuple[bool, int, bool]:
     """Keep recorded turns after the CLI rotates, rewinds or removes a session."""
     invalid = 0
@@ -218,10 +259,35 @@ def record_cursor(database: Path, payload: dict, allowed) -> bool:
     return True
 
 
+HOOK_STATS = "cursor-hook.json"
+
+
+def hook_stats(directory: Path) -> tuple[int, int, int | None]:
+    """How often the desktop hook ran, how often it carried tokens, and when it last ran."""
+    try:
+        data = json.loads((directory / HOOK_STATS).read_text(encoding="utf-8"))
+        last = data.get("last_minute")
+        return int(data["calls"]), int(data["with_tokens"]), None if last is None else int(last)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return 0, 0, None
+
+
+def _note_hook_call(directory: Path, recorded: bool) -> None:
+    # Counts only: never the payload, so a prompt or file name is never stored.
+    calls, with_tokens, _last = hook_stats(directory)
+    data = {"calls": calls + 1, "with_tokens": with_tokens + int(recorded),
+            "last_minute": int(datetime.now(UTC).timestamp() // 60)}
+    try:
+        write_text_atomic(directory / HOOK_STATS, json.dumps(data))
+    except OSError:
+        pass
+
+
 def cursor_hook(database: Path, allowed) -> None:
     """Handle Cursor's redirected stdin even in windowed Windows builds."""
     if not allowed():
         return
+    recorded = False
     try:
         stream = sys.stdin.buffer if sys.stdin is not None else None
         if stream is None and os.name == "nt":
@@ -236,6 +302,7 @@ def cursor_hook(database: Path, allowed) -> None:
         if stream is not None:
             raw = stream.read(2 * 1024 * 1024 + 1)
             if len(raw) <= 2 * 1024 * 1024:
-                record_cursor(database, json.loads(raw), allowed)
+                recorded = record_cursor(database, json.loads(raw), allowed)
     except (OSError, ValueError, RecursionError, sqlite3.Error):
         pass
+    _note_hook_call(database.parent, recorded)

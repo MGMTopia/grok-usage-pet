@@ -1225,6 +1225,57 @@ def set_desktop_autostart(kind: str, enabled: bool) -> None:
     sync_watcher()
 
 
+def cursor_usage_hook_command() -> str:
+    parts = gui_command()[1] + ["--cursor-usage-hook"]
+    return subprocess.list2cmdline(parts) if os.name == "nt" else shlex.join(parts)
+
+
+def _managed_hook_commands(payload: object) -> list[str]:
+    """Commands in a Grok hook file that this program wrote, under any path."""
+    if not isinstance(payload, dict) or payload.get("managedBy") != GROK_HOOK_MARKER:
+        return []
+    try:
+        return [hook["command"] for entry in payload["hooks"]["SessionStart"] for hook in entry["hooks"]]
+    except (KeyError, TypeError):
+        return []
+
+
+def refresh_managed_hooks() -> list[str]:
+    """Point hooks this program installed at the copy that is running now.
+
+    A hook keeps the path it was installed from. When the program moves or an
+    old prototype wrote it, Grok and Cursor would keep starting the old copy.
+    Only entries marked as ours are rewritten; packaged builds only.
+    """
+    if not getattr(sys, "frozen", False):
+        return []
+    changed = []
+    try:
+        payload = json.loads(HOOK_FILE.read_text(encoding="utf-8")) if HOOK_FILE.exists() else None
+        current = cursor_hook_command()
+        commands = _managed_hook_commands(payload)
+        if commands and commands != [current]:
+            write_text_atomic(HOOK_FILE, json.dumps(_grok_hook_payload(current), ensure_ascii=False, indent=2) + "\n")
+            changed.append("grok")
+    except (OSError, ValueError, RuntimeError):
+        pass
+    try:
+        if CURSOR_HOOK_FILE.exists():
+            _payload, _hooks, session = cursor_hooks.load_config(CURSOR_HOOK_FILE)
+            ours = [entry for entry in session if isinstance(entry, dict) and entry.get("managedBy") == cursor_hooks.MARKER]
+            if ours and any(entry.get("command") != cursor_hook_command() for entry in ours):
+                install_cursor_hook()
+                changed.append("cursor")
+            _payload, _hooks, stop = cursor_hooks.load_config(CURSOR_HOOK_FILE, "stop")
+            usage = [entry for entry in stop if isinstance(entry, dict) and entry.get("managedBy") == cursor_hooks.USAGE_MARKER]
+            if usage and any(entry.get("command") != cursor_usage_hook_command() for entry in usage):
+                cursor_hooks.set_usage_hook(CURSOR_HOOK_FILE, cursor_usage_hook_command())
+                changed.append("cursor-usage")
+    except (OSError, ValueError, RuntimeError):
+        pass
+    return changed
+
+
 def uninstall_cursor_hook(*, all_hooks: bool = False) -> None:
     cursor_hooks.uninstall(CURSOR_HOOK_FILE, cursor_hook_command())
     if all_hooks:
@@ -4119,9 +4170,7 @@ class UsagePet:
             return
         capture = bool(var.get())
         try:
-            parts = gui_command()[1] + ["--cursor-usage-hook"]
-            command = subprocess.list2cmdline(parts) if os.name == "nt" else shlex.join(parts)
-            cursor_hooks.set_usage_hook(CURSOR_HOOK_FILE, command if capture else None)
+            cursor_hooks.set_usage_hook(CURSOR_HOOK_FILE, cursor_usage_hook_command() if capture else None)
         except (RuntimeError, OSError):
             var.set(self.usage_state.get("cursor_capture", False))
             for paint in self._settings_paints:
@@ -5032,6 +5081,9 @@ def main() -> None:
             watch_apps.clear_dismissed()
         except Exception:
             pass
+        moved = refresh_managed_hooks()
+        if moved:
+            print(f"repointed hooks: {', '.join(moved)}", flush=True)
         UsagePet().run()
     except Exception:
         import traceback

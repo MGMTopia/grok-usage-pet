@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 
 import cursor_spend
+import local_usage_sources
 from info_modules import ModulePermission, ModuleRefreshResult, ModuleSpec
 from local_usage_sources import usage_group
 from token_ledger import ScanResult, TokenLedger, UsageRow
@@ -51,6 +52,11 @@ class UsageView:
     source_estimates: dict[str, tuple[int | None, tuple[str, ...]]] = field(default_factory=dict)
     # Grok Build is installed on this PC, even if it was not used today.
     grok_seen: bool = False
+    # Newest Grok Build terminal turn and newer sessions that recorded no usage.
+    grok_last_minute: int | None = None
+    grok_unrecorded: int = 0
+    # Desktop hook runs, runs that carried tokens, last run (UTC minute).
+    hook_stats: tuple[int, int, int | None] = (0, 0, None)
 
 
 def summarize(rows: tuple[UsageRow, ...], earliest: int | None, scan: ScanResult, day_start: int,
@@ -131,11 +137,34 @@ class UsageStatsModule:
         now = datetime.now(UTC)
         start = int(now.timestamp() // 60) - 9 * 24 * 60
         cursor = cursor_spend.load_history(self.data_dir)
-        view = summarize(self.ledger.rows(start), self.ledger.earliest_minute(), scan, day_start,
+        rows = self._rows(cursor, start)
+        earliest = min((minute for minute in (self.ledger.earliest_minute(), cursor.rows[0][0] if cursor.rows else None)
+                        if minute is not None), default=None)
+        view = summarize(rows, earliest, scan, day_start,
                          now=now, cursor_summary=cursor_spend.summarize_spend(cursor.days), estimate=estimate)
-        grok = self.ledger.grok_sessions
-        view = replace(view, grok_seen=grok is not None and grok.is_dir())
+        view = replace(view, **self.local_status())
         return ModuleRefreshResult(ok=True, snapshot={"view": view})
+
+    def local_status(self) -> dict:
+        grok = self.ledger.grok_sessions
+        return {"grok_seen": grok is not None and grok.is_dir(),
+                "grok_last_minute": self.ledger.latest_minute("grok_build"),
+                "grok_unrecorded": local_usage_sources.grok_unrecorded_sessions(grok),
+                "hook_stats": local_usage_sources.hook_stats(self.data_dir)}
+
+    def _rows(self, cursor=None, start: int | None = None) -> tuple:
+        """Ledger rows plus the imported Cursor CSV.
+
+        The CSV is the complete record for the time it covers, so desktop
+        hook rows up to its last entry are dropped instead of counted twice.
+        """
+        cursor = cursor_spend.load_history(self.data_dir) if cursor is None else cursor
+        ledger = self.ledger.rows(start) if start is not None else self.ledger.rows()
+        if not cursor.rows:
+            return ledger
+        covered = cursor.rows[-1][0]
+        kept = tuple(row for row in ledger if not (row.source == "cursor_ide" and row.minute <= covered))
+        return tuple(sorted(kept + cursor_spend.usage_rows(cursor, start), key=lambda row: row.minute))
 
     def request(self, day_start: int, *, estimate: bool = False) -> bool:
         return self._start("scan", lambda: self.refresh({"usage": True}, day_start=day_start, estimate=estimate))
@@ -143,7 +172,7 @@ class UsageStatsModule:
     def request_csv(self, path: Path, *, day_start: int, days: int | None, hide_projects: bool, prefix: str,
                     estimate: bool = False) -> bool:
         def export():
-            rows = self.ledger.rows()
+            rows = self._rows()
             if not self._stop.is_set():
                 write_csv(path, rows, day_start=day_start, days=days, hide_projects=hide_projects, prefix=prefix, estimate=estimate)
             return ModuleRefreshResult(ok=True)
@@ -182,14 +211,14 @@ class UsageStatsModule:
 
     def _save_report(self, day_start, hide_projects, skin, language, icon, *, scanning=False,
                      cursor_capture=False, estimate=False) -> Path | None:
-        rows = self.ledger.rows()
+        cursor = cursor_spend.load_history(self.data_dir)
+        rows = self._rows(cursor)
         if self._stop.is_set():
             return None
         path = self.data_dir / REPORT
-        cursor = cursor_spend.load_history(self.data_dir)
         write_report(path, rows, skin, language, day_start, hide_projects, icon=icon, scanning=scanning,
                      cursor_capture=cursor_capture, estimate=estimate,
-                     cursor_spend=cursor.days, cursor_entries=cursor.entries)
+                     cursor_spend=cursor.days, cursor_entries=cursor.entries, status=self.local_status())
         return path
 
     def _start(self, job, action) -> bool:
@@ -218,5 +247,6 @@ class UsageStatsModule:
         (self.data_dir / REPORT).unlink(missing_ok=True)
         (self.data_dir / cursor_spend.HISTORY_SNAPSHOT).unlink(missing_ok=True)
         (self.data_dir / cursor_spend.SNAPSHOT).unlink(missing_ok=True)
+        (self.data_dir / local_usage_sources.HOOK_STATS).unlink(missing_ok=True)
         for suffix in ("", "-journal", "-wal", "-shm"):
             (self.data_dir / (DATABASE + suffix)).unlink(missing_ok=True)
