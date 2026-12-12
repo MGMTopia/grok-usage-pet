@@ -1,7 +1,7 @@
 # Packaging and releases
 
 The verified Windows toolchain is Python 3.12, Pillow 13.0.0, PyInstaller
-6.22.2, and pyinstaller-hooks-contrib 2026.7.
+6.22.3, and pyinstaller-hooks-contrib 2026.10.
 
 ## Build locally
 
@@ -18,7 +18,7 @@ The current script:
 4. builds the PyInstaller spec;
 5. runs frozen non-GUI and three-second Tk visual smoke tests;
 6. verifies required themes, keeps only `pet.json` / `spritesheet.webp` /
-   `app.ico` / `app.png` per skin plus Lizhu's `motions.webp`, and rejects user-data files;
+   `app.ico` / `app.png` per skin plus each declared `motions.webp`, and rejects user-data files;
 7. copies exact dependency license files from the build environment;
 8. creates a Windows x64 ZIP and matching SHA256 file.
 

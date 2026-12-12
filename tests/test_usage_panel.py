@@ -17,7 +17,7 @@ WEEK = tuple((date(2026, 12, 6) + timedelta(days=n), 1000 * n) for n in range(7)
 TWO_TOOLS = (("claude_code", (10, 1, 50, 2)), ("codex", (20, 0, 80, 3)))
 WITH_GROK = TWO_TOOLS + (("grok_build", (30, 0, 90, 4)),)
 ESTIMATES = {"codex": (10**10, ()), "claude_code": (2 * 10**10, ("unknown-model",))}
-SKINS = ("crt-crab", "original", "megumi-kato", "chujiu")
+SKINS = ("crt-crab", "original", "megumi-kato", "chujiu", "lizhu")
 
 
 def view(sources=TWO_TOOLS, *, today_spend=(None, 0, 0), cursor=(None, 0, 0), grok_seen=False, has_data=True):

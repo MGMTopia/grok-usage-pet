@@ -141,7 +141,8 @@ if ($missingSkins.Count -gt 0) {
 foreach ($skinId in $releaseSkins) {
     $skinDir = Join-Path $skinRoot $skinId
     $skinFiles = $allowedSkinFiles
-    if ($skinId -eq "lizhu") { $skinFiles += "motions.webp" }
+    $manifest = Get-Content -LiteralPath (Join-Path $skinDir "pet.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($manifest.extensionAnimations) { $skinFiles += "motions.webp" }
     Get-ChildItem -LiteralPath $skinDir -Force | Where-Object {
         $_.PSIsContainer -or ($skinFiles -notcontains $_.Name)
     } | Remove-Item -Recurse -Force
@@ -149,6 +150,9 @@ foreach ($skinId in $releaseSkins) {
         if (-not (Test-Path (Join-Path $skinDir $need))) { throw "pack missing skins\$skinId\$need" }
     }
 }
+
+& $PythonExe -m packaging_check_motions $skinRoot
+if ($LASTEXITCODE -ne 0) { throw "Invalid skin motion assets" }
 
 $forbidden = @("auth.json", ".credentials.json", "state.vscdb", "pet_state.json", "usage.json", "usage.txt", "pet.log", "pet.log.1", "watch.log",
     "cursor-spend.json", "token_ledger.sqlite", "token_ledger.sqlite-journal", "token_ledger.sqlite-wal", "token_ledger.sqlite-shm", "usage.html")

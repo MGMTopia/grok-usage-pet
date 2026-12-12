@@ -23,6 +23,12 @@
     "columns": 8,
     "rows": 11
   },
+  "extensionAnimations": {
+    "peek": { "frames": 8, "ms": 90, "frameMs": [80, 80, 80, 80, 80, 80, 80, 120] },
+    "settle": { "frames": 8, "ms": 80, "frameMs": [40, 80, 80, 80, 80, 80, 80, 80], "mirrorOn": "left" },
+    "alarm": { "frames": 7, "ms": 120 },
+    "budget": { "frames": 5, "ms": 135 }
+  },
   "animations": {
     "idle": { "row": 0, "frames": 6, "ms": 260 },
     "running-right": { "row": 1, "frames": 8, "ms": 110 },

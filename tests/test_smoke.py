@@ -207,7 +207,7 @@ class SourceSmokeTests(unittest.TestCase):
         names = {
             "crt-crab": ("旧壳寄居蟹", "CRT Crab"),
             "original": ("经典机器人皮普", "Classic Pip"),
-            "megumi-kato": ("加藤惠", "Megumi Kato"),
+            "megumi-kato": ("惠", "Megumi"),
             "chujiu": ("布偶猫初九", "Chujiu the Ragdoll"),
             "lizhu": ("栗竹", "Lizhu"),
         }
@@ -234,7 +234,21 @@ class SourceSmokeTests(unittest.TestCase):
             self.assertNotIn("alarm", fallback)
         finally:
             pet.activate_skin("original")
-        self.assertFalse(pet.load_skin_spec("original")["extensionAnimations"])
+
+    def test_all_builtin_reminders(self) -> None:
+        from skin_catalog import RELEASE_SKIN_IDS
+        previous = pet.active_skin_id()
+        try:
+            for skin in RELEASE_SKIN_IDS:
+                with self.subTest(skin=skin), mock.patch.object(pet, "_to_photo", side_effect=lambda image: image):
+                    pet.activate_skin(skin)
+                    frames = pet.load_atlas_frames()
+                    for name in ("alarm", "budget"):
+                        self.assertGreater(len({im.tobytes() for im in frames[name]}), 1)
+                    self.assertNotEqual([im.tobytes() for im in frames["alarm"]],
+                                        [im.tobytes() for im in frames["budget"]])
+        finally:
+            pet.activate_skin(previous)
 
     def test_theme_app_icons_are_skin_portraits(self) -> None:
         import skin_catalog

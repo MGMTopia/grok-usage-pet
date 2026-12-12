@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageOps
 ROOT = Path(__file__).resolve().parent
 CELL = (192, 208)
 BASELINE = 181
-COUNTS = (6, 8, 8, 4, 5, 8, 6, 6, 6, 8, 8)
+COUNTS = (6, 8, 8, 4, 6, 8, 6, 6, 6, 8, 8)
 POSES = ("idle", "right", "left", "wave", "jump", "alert", "wait", "work", "review")
 MINT = "#7ADDA4"
 AMBER = "#FFD16B"
@@ -138,7 +138,7 @@ def paint_rows(poses):
          ("left-rest", "_", -2), ("left", "_", 0, -1), ("left", "_", 2), ("left-rest", "_")],
         [("idle", "_"), ("wave", "_", 0, -1), ("wave", "smile", 0, -2), ("idle", "smile")],
         [("wait", "_", 0, 2), ("jump", "_", 0, -14), ("jump", "_", 0, -29),
-         ("idle", "thin", 0, 2), ("idle", "_")],
+         ("jump", "_", 0, -14), ("idle", "thin", 0, 2), ("idle", "_")],
         [("idle", "_"), ("alert", "!", 0, -1), ("alert", "!", 0, -1), ("alert", "!"),
          ("alert", "!"), ("alert", ""), ("idle", ""), ("idle", "_")],
         [("idle", "_"), ("wait", "_"), ("wait", "_", 0, 2), ("wait", "", 0, 2),
@@ -174,7 +174,7 @@ def main():
     icon.save(output / "app.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
     if not args.previews:
         return
-    durations = (460, 112, 112, 180, 120, 155, 245, 150, 250)
+    durations = (460, 112, 112, 180, 100, 155, 245, 150, 250)
     for index, name in ((0,"idle"), (4,"jump"), (7,"refresh")):
         frames = []
         for sprite in rows[index]:
@@ -191,7 +191,7 @@ def main():
         composite_frames.append(canvas.resize((384, 416), Image.Resampling.NEAREST))
     composite_frames[0].save(
         output / "preview-sequence.gif", save_all=True, append_images=composite_frames[1:],
-        duration=[150]*6 + [245]*6 + [120]*5 + [250]*6, loop=0, disposal=2,
+        duration=[150]*6 + [245]*6 + [100]*6 + [250]*6, loop=0, disposal=2,
     )
     preview = Image.new("RGBA", (768, 1144), "#E8DED1")
     preview.alpha_composite(atlas.resize(preview.size, Image.Resampling.NEAREST))

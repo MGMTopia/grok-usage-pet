@@ -8,7 +8,7 @@ AI Quota Pet
 │   ├── CRT Crab theme (default)
 │   ├── Original / Pip theme
 │   ├── 布偶猫初九 theme
-│   └── Megumi Kato fan theme
+│   └── Megumi fan theme
 └── Information modules
     ├── Quota (Codex, Claude; legacy SuperGrok, Grok Bot, Cursor opt-in)
     ├── Clock (local time and stopwatch)
@@ -62,7 +62,7 @@ in this settings file.
 `info_modules.py` hosts optional modules behind a refresh/permission
 interface. `quota_module.py` calls `fetch_usage.py` and must catch provider errors.
 `clock_module.py` is a local module: current time plus a themed alarm clock
-(countdown or stopwatch). Tech skins draw a circuit chronometer; Kato/soft
+(countdown or stopwatch). Tech skins draw a circuit chronometer; Megumi/soft
 skins draw a round twin-bell alarm. It does not refresh over the network.
 When a countdown reaches zero the pet switches to the clock panel, shows a
 topmost done banner, beeps, and may jump; waving and dragging still win.

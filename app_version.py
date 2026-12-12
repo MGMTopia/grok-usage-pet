@@ -1,6 +1,6 @@
 """Single application version source."""
 
-APP_VERSION = "0.6.2"
+APP_VERSION = "0.6.6"
 APP_DISPLAY_NAME = "AI Quota Pet"
 APP_DISPLAY_NAME_ZH = "AI 额度桌宠"
 INSTALL_MARKER_NAME = ".grok-usage-pet-install"

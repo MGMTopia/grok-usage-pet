@@ -270,6 +270,23 @@ class AnimationTimingTests(unittest.TestCase):
         instance._raise_alarm()
         self.assertIsNone(instance._oneshot)
 
+        instance._anims["alarm"] = [object()]
+        instance._anim = "idle"
+        instance._play_alarm_sound = mock.Mock()
+        instance._show_alarm_banner = mock.Mock()
+        instance._raise_alarm()
+        instance._play_alarm_sound.assert_called_once()
+        instance._show_alarm_banner.assert_called_once()
+        self.assertEqual(instance._alarm_pulses, 0)
+        instance._drag = None
+        instance._oneshot = "settle"
+        instance._play_alarm_pulse()
+        self.assertEqual(instance._oneshot, "settle")
+        instance._oneshot = None
+        instance._play_alarm_pulse()
+        self.assertEqual(instance._oneshot, "alarm")
+        self.assertEqual(instance._alarm_pulses, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
