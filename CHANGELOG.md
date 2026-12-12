@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.6.2 — 2026-12-12
+
+Lizhu has a more consistent palette across its animations. Git tag: `v0.6.2`.
+
+- Match Lizhu's cream fur and chestnut tones to the idle animation across its standard and optional motions, including walking, looking up, sitting down, and reacting to the alarm.
+- Document the plan for distinct alarm and budget reactions in other skins, starting with CRT Crab.
+
 ## 0.6.1 — 2026-12-12
 
 Lizhu keeps the bamboo shoot. Git tag: `v0.6.1`.
