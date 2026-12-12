@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 
 from cursor_spend import UsageEntry, summarize_spend
-from local_usage_sources import format_cost, spend_overview, usage_group
+from local_usage_sources import CURSOR_EXPORT_URL, csv_note, format_cost, spend_overview, terminal_note, usage_group
 from localization import normalize_language, tr
 from snapshot_store import write_text_atomic
 from token_ledger import UsageRow, usage_day
@@ -371,7 +371,7 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
                  cursor_capture: bool = False,
                  cursor_spend: tuple[tuple[str, tuple[int, int, int]], ...] = (),
                  cursor_entries: tuple[UsageEntry, ...] = (),
-                 estimate: bool = False) -> None:
+                 estimate: bool = False, status: dict | None = None) -> None:
     language = normalize_language(language)
 
     def label(key, zh, **values):
@@ -398,43 +398,50 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
     terminal_cost = sum(ticks for _, ticks, _, _ in cost_days) if priced_count else None
     terminal_status = (esc("grok_turn_counts", "{priced} 轮有金额 · {missing} 轮缺金额",
                            priced=priced_count, missing=missing_count) if cost_days else esc("grok_no_terminal", "暂无终端记录"))
+    status = status or {}
+    note = terminal_note(language, status.get("grok_last_minute"), status.get("grok_unrecorded", 0))
+    if note:
+        terminal_status += f" · {html.escape(note)}"
 
     desktop_rows = [row for row in rows if row.source == "cursor_ide"]
     desktop_turns = sum(row.calls for row in desktop_rows)
+    desktop_status = ""
     if desktop_turns:
         desktop_status = tr(language, "usage.grok_desktop_turns", "{count} 轮，仅 Token", count=desktop_turns)
-    elif cursor_capture:
-        desktop_status = tr(language, "usage.grok_desktop_wait", "暂无记录")
-    else:
-        desktop_status = tr(language, "usage.grok_desktop_off", "采集未开启")
-
-    if desktop_turns:
         total = sum(row.total for row in desktop_rows)
         cache_read = sum(row.cache_read for row in desktop_rows)
         desktop_status += f" · {total:,} Token · {label('cache_read', '缓存读取')} {cache_read:,}"
 
     cursor_cost = None
-    cursor_status = esc("grok_csv_missing", "尚未导入")
+    csv_last_day = status.get("csv_last_day")
+    csv_text, csv_due = csv_note(language, csv_last_day, date.today())
+    export_link = (f'<a id="cursor-export-link" href="{CURSOR_EXPORT_URL}" target="_blank" rel="noopener noreferrer">'
+                   f'{esc("cursor_export", "到 Cursor 官网导出")}</a>')
+    cursor_status = html.escape(csv_text) if csv_last_day else esc("grok_csv_missing", "尚未导入")
     cursor_receipt = ""
     cursor_history = ""
     terminal_name = esc("grok_terminal", "终端")
-    csv_name = esc("grok_legacy_csv", "旧 Cursor CSV")
+    csv_name = esc("grok_csv", "Cursor CSV")
     daily_history = []
     if cost_days:
         daily_history.append(f'<h3>{terminal_name}</h3>{daily_table(cost_days, "grok-cost-days", esc("date", "日期"))}')
     if cursor_spend:
         csv_dates = [(day, ticks, priced, missing) for day, (ticks, priced, missing) in cursor_spend]
         cursor_cost, csv_priced, csv_unpriced = summarize_spend(cursor_spend)
-        cursor_status = (esc("grok_turn_counts", "{priced} 轮有金额 · {missing} 轮缺金额", priced=f"{csv_priced:,}",
-                             missing=f"{csv_unpriced:,}") if csv_priced else esc("grok_csv_saved", "已导入"))
+        if csv_priced:
+            cursor_status += " · " + esc("grok_turn_counts", "{priced} 轮有金额 · {missing} 轮缺金额",
+                                         priced=f"{csv_priced:,}", missing=f"{csv_unpriced:,}")
         csv_amounts = (label("grok_turn_counts", "{priced} 轮有金额 · {missing} 轮缺金额", priced=f"{csv_priced:,}",
                              missing=f"{csv_unpriced:,}") if csv_priced else label("grok_csv_no_amount", "无美元金额"))
         cursor_receipt = f'''<p id="cursor-import-summary">{esc("grok_csv_receipt",
-            "旧 Cursor CSV · {total} 条 · {start} 至 {end}（UTC） · {amount}", total=f"{csv_priced + csv_unpriced:,}",
+            "Cursor CSV · {total} 条 · {start} 至 {end}（UTC） · {amount}", total=f"{csv_priced + csv_unpriced:,}",
             start=cursor_spend[0][0], end=cursor_spend[-1][0], amount=csv_amounts)}</p>'''
         if not cursor_entries:
             cursor_history = f'<p>{esc("cursor_reimport", "此前导入只保存了金额摘要。重新导入原 CSV 可查看模型和 Token。")}</p>'
         daily_history.append(f'<h3>{csv_name}</h3>{daily_table(csv_dates, "cursor-cost-days", esc("date_utc", "日期（UTC）"))}')
+    if csv_due:
+        cursor_status += " · " + export_link
+    csv_guide = (f'<p id="cursor-export-guide">{esc("cursor_export_guide", "Grok Build 桌面端和 Grok Bot 不在本机记录每轮 Token。在 Cursor 官网 Dashboard → Usage 选好日期范围，点 Export CSV，再在桌宠「设置 → 用量」导入。新文件会替换上次导入，不会重复计算。")} {export_link}</p>')
     spend_note = ""
     if priced_count and cursor_cost is not None:
         terminal_status = f'{_report_amount(terminal_cost)} · {terminal_status}'
@@ -485,7 +492,8 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 <h2>{esc("cursor_history", "Cursor CSV 历史用量")}</h2>
 <p>{esc("cursor_token_total", "CSV Token 合计")} <strong class="cost-value" id="cursor-token-total">{csv_total}</strong>
  · {esc("cursor_token_rows", "{count} 条有 Token 数", count=f"{len(known_tokens):,}")}</p>
-<p>{esc("cursor_history_scope", "Token 采用导出文件原值，单独展示以避免与本机日志重复统计。")}</p>
+{"" if any(row.source in ("cursor_csv", "grok_bot") for row in rows) else f'<p id="cursor-reimport-split">{esc("cursor_reimport_split", "这份导入来自旧版本，只保存了合计。重新导入原 CSV 后才会计入趋势和排行。")}</p>'}
+<p>{esc("cursor_history_scope", "合计采用导出文件的 Total Tokens，含缓存读取。重新导入后，各列会计入每日趋势和排行（grok-bot 模型归入 Grok Bot，其余归入 Grok Build），并替代同一时段的桌面采集，不重复统计。")}</p>
 <details><summary>{esc("cursor_entries", "查看逐条记录")}</summary>
 <fieldset>
 <label>{esc("model", "模型")} <select id="cursor-model"><option value="">{esc("all_models", "所有模型")}</option></select></label>
@@ -534,9 +542,10 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 <summary>{esc("grok_details", "Grok Build 明细")}</summary>
 <dl class="spend-sources">
 <dt>{terminal_name}</dt><dd>{terminal_status}</dd>
-<dt>{html.escape(tr(language, "usage.grok_desktop", "桌面（原 Cursor）"))}</dt><dd>{html.escape(desktop_status)}</dd>
+{f'<dt>{html.escape(tr(language, "usage.grok_desktop", "桌面（原 Cursor）"))}</dt><dd>{html.escape(desktop_status)}</dd>' if desktop_status else ""}
 <dt>{csv_name}</dt><dd>{cursor_status}</dd>
 </dl>
+{csv_guide}
 {spend_note}
 {daily_details}
 </details>

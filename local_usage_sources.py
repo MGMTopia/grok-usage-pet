@@ -9,7 +9,7 @@ import re
 import sqlite3
 import sys
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path, PureWindowsPath
 
@@ -31,8 +31,18 @@ CREATE TABLE IF NOT EXISTS grok_files (
 MAX_FILE_BYTES = 8 * 1024 * 1024
 
 
+# Days after the last imported CSV entry before the panel asks for a new export.
+CSV_STALE_DAYS = 7
+# Cursor dashboard page with the "Export CSV" button; opened in the browser.
+CURSOR_EXPORT_URL = "https://cursor.com/dashboard?tab=usage"
+
+
 def usage_group(source: str) -> str:
-    return "grok_build" if source == "cursor_ide" else source
+    """Grok Build's desktop source (formerly Cursor) and its CSV rows count as Grok Build.
+
+    Grok Bot rows from the same export keep their own group: separate quota.
+    """
+    return "grok_build" if source in ("cursor_ide", "cursor_csv") else source
 
 
 def format_cost(ticks: int | None, *, compact: bool = False) -> str:
@@ -131,6 +141,54 @@ def _grok_turn(db, row, project):
     # Forks copy previously recorded turns with the same end time and counters.
     identity = _digest(timestamp.isoformat(), model, counts)
     _insert(db, "grok_build", identity, minute, model, project, counts, cost)
+
+
+def grok_unrecorded_sessions(root: Path | None) -> int:
+    """Sessions newer than the last one with usage.json that have none.
+
+    Newer Grok Build releases stopped writing per-turn usage, so their
+    sessions leave nothing to count; only folder names and times are read.
+    """
+    if root is None or not root.is_dir():
+        return 0
+    try:
+        sessions = [(path.stat().st_mtime, (path / "usage.json").is_file())
+                    for path in root.glob("*/*") if path.is_dir() and not path.is_symlink()]
+    except OSError:
+        return 0
+    last = max((mtime for mtime, recorded in sessions if recorded), default=None)
+    return sum(1 for mtime, recorded in sessions if not recorded and (last is None or mtime > last))
+
+
+def terminal_note(language, last_minute: int | None, unrecorded: int, *, short: bool = False) -> str:
+    """Say why Grok Build terminal usage stops instead of only showing "no records"."""
+    if not unrecorded:
+        return ""
+    if last_minute is None:
+        return tr(language, "usage.grok_unrecorded", "{count} 个会话没有用量记录", count=unrecorded)
+    when = datetime.fromtimestamp(last_minute * 60, UTC).astimezone()
+    day = f"{when.month}-{when.day}" if short else when.date().isoformat()
+    return tr(language, "usage.grok_last_record", "最近记录 {day}，之后 {count} 个会话没有用量记录",
+              day=day, count=unrecorded)
+
+
+def csv_note(language, last_day: str | None, today: date, *, short: bool = False) -> tuple[str, bool]:
+    """Where the imported Cursor CSV stops, and whether it is due for a new export.
+
+    Grok Build and Grok Bot keep no per-turn tokens on this PC, so the CSV
+    exported from the Cursor dashboard is their only record.
+    """
+    if not last_day:
+        return tr(language, "usage.csv_missing", "未导入 · 到 Cursor 官网导出"), True
+    try:
+        last = date.fromisoformat(last_day[:10])
+    except ValueError:
+        return tr(language, "usage.csv_imported", "已导入"), False
+    shown = f"{last.month}-{last.day}" if short else last.isoformat()
+    age = (today - last).days
+    if age > CSV_STALE_DAYS:
+        return tr(language, "usage.csv_stale", "截至 {day}，已 {days} 天未更新", day=shown, days=age), True
+    return tr(language, "usage.csv_through", "截至 {day}", day=shown), False
 
 
 def scan_grok(db, root: Path, budget: int, cancelled) -> tuple[bool, int, bool]:

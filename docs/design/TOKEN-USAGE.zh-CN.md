@@ -14,9 +14,10 @@
 
 - 读取 Claude Code 与 Codex 写在本机的会话日志，统计 token 用量。
 - 读取 Grok Build 已落盘的逐轮 Token 和美元金额。报表默认显示全部已有花费历史，单独标记金额缺失的轮次。
-- 在「设置 → 用量 → 导入 Cursor 用量 CSV」选择 Cursor Usage 导出的文件。桌宠离线读取 UTC 日期时间、用量类型、模型、Token 和金额，以及按日金额汇总。报表可按日期和模型筛选逐条记录。每次导入替换上一份，避免导入重叠区间时重复累计。CSV 明细独立显示，不影响本机 Token 总计和预算。
-- Cursor 桌面采集由用户单独开启。独立的本地 `stop` Hook 只保存数值、模型和项目标签，使用摘要去重，不改自启 Hook。
-- 小窗口和报表的「今日花费 / 花费与来源」按工具逐行展示金额，Grok Build 可展开查看终端、桌面（原 Cursor）和旧 Cursor CSV。只有本机装有 Grok Build、开启了桌面采集或导入过 CSV 时才出现 Grok Build 的行；没有 Grok Build 且未开启估算时整块不显示。报表中这一块放在用量概览之后。桌面 Hook 只提供 Token。终端逐轮金额与 Cursor CSV 的金额缺少共享标识，在界面中各自展示，避免将可能重叠的金额相加。Token 去重使用各自的来源标识。
+- 在「设置 → 用量 → 导入 Cursor 用量 CSV」选择 Cursor Usage 导出的文件。桌宠离线读取 UTC 日期时间、用量类型、模型、Token 和金额，以及按日金额汇总。报表可按日期和模型筛选逐条记录。每次导入替换上一份，避免导入重叠区间时重复累计。导出文件含四列分项时，CSV 行计入趋势、排行和当日总计：`grok-bot` 开头的模型以 `grok_bot` 来源显示为 Grok Bot（同一 Cursor 套餐、独立额度），其余以 `cursor_csv` 来源归入 Grok Build；两者都不参与 API 估算；CSV 覆盖的最后时刻之前的 `cursor_ide` Hook 行不再计入。CSV 行在读取时由 `cursor-usage.json` 生成，不写入用量数据库，因此数据库结构不变。
+- Cursor 桌面采集已停用：实测 Cursor 3.x 的 `stop` 事件不含 Token 字段（类型定义里是可选字段，服务端不下发），本地 `state.vscdb` 中的 `tokenCount` 也全为 0。`afterAgentResponse` 会附带回复正文，读取它违背“不读对话内容”，因此不采用。已安装的 `stop` Hook 在打包版启动时移除；旧配置调用 `--cursor-usage-hook` 时立即退出。以前写入的 `cursor_ide` 行继续显示。
+- Grok Bot 额度仍来自 `GetSandUsageStatus`。接口失败时，读取 Grok Bot 桌面端自己缓存的周额度读数（`%APPDATA%\Grok Bot\sand-client-persistence` 中文件名 base32 解码后以 `.weekly-usage.cache` 结尾的那一个文件，24 小时内有效），并在额度行注明来源；不打开对话等其他缓存文件。
+- 小窗口和报表的「今日花费 / 花费与来源」按工具逐行展示金额，Grok Build 可展开查看终端、Cursor CSV，以及以前桌面采集留下的记录（有记录时才显示）。只有本机装有 Grok Build 或导入过 CSV 时才出现 Grok Build 的行；没有 Grok Build 且未开启估算时整块不显示。报表中这一块放在用量概览之后。桌面 Hook 只提供 Token。终端逐轮金额与 Cursor CSV 的金额缺少共享标识，在界面中各自展示，避免将可能重叠的金额相加。Token 去重使用各自的来源标识。
 - 按小时汇总并长期保存在本机；在气泡里给出今日概况，在本地 HTML 报表里给出详细分析。
 - 分阶段提供日界线设置、CSV 导出、每日预算提醒和费用估算。
 

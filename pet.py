@@ -1247,6 +1247,54 @@ def set_desktop_autostart(kind: str, enabled: bool) -> None:
     sync_watcher()
 
 
+def _managed_hook_commands(payload: object) -> list[str]:
+    """Commands in a Grok hook file that this program wrote, under any path."""
+    if not isinstance(payload, dict) or payload.get("managedBy") != GROK_HOOK_MARKER:
+        return []
+    try:
+        return [hook["command"] for entry in payload["hooks"]["SessionStart"] for hook in entry["hooks"]]
+    except (KeyError, TypeError):
+        return []
+
+
+def refresh_managed_hooks() -> list[str]:
+    """Point hooks this program installed at the copy that is running now.
+
+    A hook keeps the path it was installed from. When the program moves or an
+    old prototype wrote it, Grok and Cursor would keep starting the old copy.
+    Only entries marked as ours are rewritten; packaged builds only. The
+    Cursor usage hook is removed instead: Cursor sends it no token counts.
+    """
+    if not getattr(sys, "frozen", False):
+        return []
+    changed = []
+    try:
+        payload = json.loads(HOOK_FILE.read_text(encoding="utf-8")) if HOOK_FILE.exists() else None
+        current = cursor_hook_command()
+        commands = _managed_hook_commands(payload)
+        if commands and commands != [current]:
+            write_text_atomic(HOOK_FILE, json.dumps(_grok_hook_payload(current), ensure_ascii=False, indent=2) + "\n")
+            changed.append("grok")
+    except (OSError, ValueError, RuntimeError):
+        pass
+    try:
+        if CURSOR_HOOK_FILE.exists():
+            _payload, _hooks, session = cursor_hooks.load_config(CURSOR_HOOK_FILE)
+            ours = [entry for entry in session if isinstance(entry, dict) and entry.get("managedBy") == cursor_hooks.MARKER]
+            if ours and any(entry.get("command") != cursor_hook_command() for entry in ours):
+                install_cursor_hook()
+                changed.append("cursor")
+            _payload, _hooks, stop = cursor_hooks.load_config(CURSOR_HOOK_FILE, "stop")
+            if any(isinstance(entry, dict) and entry.get("managedBy") == cursor_hooks.USAGE_MARKER for entry in stop):
+                # Cursor's stop event carries no token counts, so the usage
+                # hook only started this program for nothing on every turn.
+                cursor_hooks.set_usage_hook(CURSOR_HOOK_FILE, None)
+                changed.append("cursor-usage")
+    except (OSError, ValueError, RuntimeError):
+        pass
+    return changed
+
+
 def uninstall_cursor_hook(*, all_hooks: bool = False) -> None:
     cursor_hooks.uninstall(CURSOR_HOOK_FILE, cursor_hook_command())
     if all_hooks:
@@ -3444,12 +3492,14 @@ class UsagePet:
                    lambda: self._set_usage_option("enabled", self._usage_enabled_var.get()))
         add_switch(inner, _t("usage.hide_projects", "在报表和 CSV 中隐藏项目名"), hidden,
                    lambda: self._set_usage_option("hide_projects", hidden.get()))
-        cursor_capture = tk.BooleanVar(value=self.usage_state.get("cursor_capture", False))
-        add_switch(inner, _t("usage.cursor_capture", "记录今后的 Cursor 桌面用量"), cursor_capture,
-                   lambda: self._set_cursor_usage_hook(cursor_capture))
+        hint(_t("usage.permission", "读取 Claude Code、Codex 和 Grok Build 终端的本机记录。"))
+        inner = card(_t("usage.cursor_group", "Grok Build 桌面端与 Grok Bot"))
+        add_action(inner, _t("usage.cursor_export", "打开 Cursor 用量导出页"),
+                   lambda: self._open_url(local_usage_sources.CURSOR_EXPORT_URL))
         add_action(inner, _t("usage.cursor_import", "导入 Cursor 用量 CSV…"), self._import_cursor_usage)
-        hint(_t("usage.cursor_import_hint", "读取 Cursor 导出的 Cost 列。新文件替换上次导入。"))
-        hint(_t("usage.permission", "读取 Claude Code、Codex 和 Grok Build 的本机记录。Cursor 桌面采集可单独启用。"))
+        hint(_t("usage.cursor_import_hint",
+                "这两款不在本机记录每轮 Token。在 Cursor 官网 Dashboard → Usage 选好日期范围，点 Export CSV，再在这里导入。"
+                "新文件替换上次导入，不会重复计算；超过 7 天未更新时，用量面板会提醒。"))
         inner = card(_t("usage.budget_group", "预算与估算"))
         estimate = tk.BooleanVar(value=self.usage_state.get("estimate_cost", False))
         add_switch(inner, _t("usage.estimate_cost", "显示 API 等价费用估算"), estimate,
@@ -4155,28 +4205,6 @@ class UsagePet:
                 parent=self._settings or self.root,
             )
         self._set_usage_option("estimate_cost", enabled)
-
-    def _set_cursor_usage_hook(self, var) -> None:
-        if self._usage_clearing:
-            var.set(self.usage_state.get("cursor_capture", False))
-            return
-        capture = bool(var.get())
-        try:
-            parts = gui_command()[1] + ["--cursor-usage-hook"]
-            command = subprocess.list2cmdline(parts) if os.name == "nt" else shlex.join(parts)
-            cursor_hooks.set_usage_hook(CURSOR_HOOK_FILE, command if capture else None)
-        except (RuntimeError, OSError):
-            var.set(self.usage_state.get("cursor_capture", False))
-            for paint in self._settings_paints:
-                paint()
-            self._toast(tr(self.language, "usage.cursor_capture_failed", "无法更新 Cursor 用量 Hook，原有设置已保留。"))
-            return
-        if capture and not self.usage_state["enabled"]:
-            self._set_usage_option("enabled", True)
-            self._usage_enabled_var.set(True)
-            for paint in self._settings_paints:
-                paint()
-        self._set_usage_option("cursor_capture", capture)
 
     def _import_cursor_usage(self) -> None:
         if self._preview_mode or self._usage_clearing:
@@ -5014,11 +5042,8 @@ def visual_smoke_snapshot() -> dict:
 def main() -> None:
     args = sys.argv[1:]
     if args == ["--cursor-usage-hook"]:
-        def allowed():
-            settings = load_state()["modules"].get("usage", {})
-            return settings.get("enabled") is True and settings.get("cursor_capture") is True
-
-        local_usage_sources.cursor_hook(DATA_DIR / usage_stats.DATABASE, allowed)
+        # Cursor never sends token counts to this hook, so it is no longer
+        # installed; a stale entry left in hooks.json exits here at once.
         return
     if "--smoke-test" in args:
         smoke_test()
@@ -5076,6 +5101,9 @@ def main() -> None:
             watch_apps.clear_dismissed()
         except Exception:
             pass
+        moved = refresh_managed_hooks()
+        if moved:
+            print(f"repointed hooks: {', '.join(moved)}", flush=True)
         UsagePet().run()
     except Exception:
         import traceback

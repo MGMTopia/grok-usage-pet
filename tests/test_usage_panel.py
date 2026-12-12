@@ -1,4 +1,5 @@
 import itertools
+from dataclasses import replace
 import tempfile
 import unittest
 from datetime import UTC, date, datetime, timedelta
@@ -48,8 +49,22 @@ class SpendBlockTests(unittest.TestCase):
                                  (view(WITH_GROK), False), (view(today_spend=(10**10, 0, 0)), False)):
             block = spend_for(current, capture=capture, language="en")
             self.assertIsNotNone(block)
-            self.assertEqual(len(block.grok), 3)
+            self.assertEqual(len(block.grok), 3 if current.today_spend[2] else 2)
             self.assertIn("Grok Build", " ".join(line.caption for line in block.lines))
+
+
+class CsvHintTests(unittest.TestCase):
+    def test_header_hint_asks_for_a_new_export_when_missing_or_old(self):
+        today = datetime.now().date()
+        cases = ((None, "CSV not imported", True),
+                 ((today - timedelta(days=2)).isoformat(), "CSV through ", False),
+                 ((today - timedelta(days=9)).isoformat(), "CSV 9 days old", True))
+        for last_day, text, due in cases:
+            block = spend_for(replace(view(grok_seen=True), csv_last_day=last_day), language="en")
+            self.assertTrue(block.csv_hint.startswith(text), block.csv_hint)
+            self.assertEqual(block.csv_due, due)
+            self.assertTrue(block.grok[-1].caption.startswith("Cursor CSV · "))
+        self.assertEqual(spend_for(view(), estimate=True, language="en").csv_hint, "")
 
 
 class PlanTests(unittest.TestCase):
@@ -120,9 +135,12 @@ class DrawTests(unittest.TestCase):
             skin = ui_tokens.theme(pet.style())
             for language, grok_seen, estimate, grok_open, limit in itertools.product(
                     ("zh-CN", "en"), (False, True), (False, True), (False, True), (None, 500_000)):
+                # English runs show the longest notes: last Grok record and an old CSV.
                 current = view(WITH_GROK if grok_seen else TWO_TOOLS, grok_seen=grok_seen,
-                               today_spend=(126 * 10**9, 1, 3) if grok_seen else (None, 0, 0),
+                               today_spend=(126 * 10**9, int(language != "en"), 0 if language == "en" else 3)
+                               if grok_seen else (None, 0, 0),
                                cursor=(275 * 10**8, 4, 1) if grok_seen else (None, 0, 0))
+                current = replace(current, grok_last_minute=29_800_000, grok_unrecorded=12, csv_last_day="2026-08-01")
                 block = spend_for(current, capture=grok_seen, estimate=estimate, language=language)
                 canvas, layout, (x0, x1, top), hits = self._draw(skin, current, block, grok_open=grok_open,
                                                                 language=language, limit=limit)

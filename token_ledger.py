@@ -511,6 +511,15 @@ class TokenLedger:
                 earliest.append(db.execute("SELECT min(minute) FROM local_turns").fetchone()[0])
             return min((minute for minute in earliest if minute is not None), default=None)
 
+    def latest_minute(self, source: str) -> int | None:
+        """Newest recorded Grok Build turn, so the panel can say how old it is."""
+        if not self.database.is_file():
+            return None
+        with closing(sqlite3.connect(self.database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='local_turns'").fetchone():
+                return None
+            return db.execute("SELECT max(minute) FROM local_turns WHERE source=?", (source,)).fetchone()[0]
+
     def spend_summary(self) -> tuple[int | None, int, int]:
         """All-time Grok recorded ticks, unpriced Grok turns, and Cursor turns."""
         if not self.database.is_file():

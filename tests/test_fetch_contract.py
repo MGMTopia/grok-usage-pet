@@ -30,6 +30,9 @@ from quota_module import QuotaModule  # noqa: E402
 # tests on the mocked provider instead of that local file.
 _NO_CLAUDE_DESKTOP = mock.patch.object(fu, "claude_desktop_dir", return_value=None)
 _NO_CLAUDE_DESKTOP.start()
+# Nor the Grok Bot app's cached reading on this machine.
+_NO_GROK_BOT_CACHE = mock.patch.object(fu, "_grok_bot_cache_dir", return_value=Path(_IMPORT_ROOT) / "no-grok-bot")
+_NO_GROK_BOT_CACHE.start()
 
 
 def cursor_result(*, status: str = fu.SOURCE_OK) -> dict:
@@ -844,6 +847,85 @@ class CliContractTests(unittest.TestCase):
         rendered = " ".join(str(arg) for call in printer.call_args_list for arg in call.args)
         self.assertNotIn("private-provider-error", rendered)
         self.assertIn("usage unavailable", rendered)
+
+
+class GrokBotCacheTests(unittest.TestCase):
+    """Offline fallback for the Grok Bot quota when the dashboard call fails."""
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name)
+        patcher = mock.patch.object(fu, "_grok_bot_cache_dir", return_value=self.dir)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.now = fu.datetime(2026, 12, 12, 8, 0, tzinfo=fu.timezone.utc)
+
+    def write(self, key: str, payload) -> Path:
+        name = base64.b32encode(key.encode()).decode().rstrip("=").lower() + ".blob"
+        path = self.dir / name
+        path.write_text(payload if isinstance(payload, str) else json.dumps(payload), encoding="utf-8")
+        return path
+
+    def reading(self, used, *, read_hours_ago=1.0):
+        read_ms = (self.now.timestamp() - read_hours_ago * 3600) * 1000
+        return {"schemaVersion": 1, "value": {"reading": {"readAtMs": read_ms, "usage": {
+            "percentUsed": used, "nextResetMs": self.now.timestamp() * 1000 + 5 * 86400 * 1000,
+            "grokPlanLabel": "Grok Bot Plan"}}}}
+
+    def test_reads_only_the_weekly_usage_slice(self) -> None:
+        self.write("sand.client.slice.account.a.weekly-usage.cache", self.reading(22.5))
+        transcript = self.write("sand.client.slice.account.a.transcript.replicas.x", self.reading(99))
+        opened = []
+        real = Path.read_text
+
+        def spy(path, *args, **kwargs):
+            opened.append(path.name)
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", spy):
+            cache = fu.read_grok_bot_cache(self.now)
+        self.assertEqual(cache["used_percent"], 22.5)
+        self.assertTrue(cache["resets_at"].startswith("2026-12-17"))
+        self.assertNotIn(transcript.name, opened)
+        self.assertEqual(len(opened), 1)
+
+    def test_stale_broken_or_missing_readings_are_ignored(self) -> None:
+        self.assertIsNone(fu.read_grok_bot_cache(self.now))
+        self.write("sand.client.slice.account.a.weekly-usage.cache", self.reading(10, read_hours_ago=30))
+        self.write("sand.client.slice.account.b.weekly-usage.cache", "not json")
+        self.write("sand.client.slice.account.c.weekly-usage.cache", self.reading(None))
+        (self.dir / "not-base32!.blob").write_text("{}", encoding="utf-8")
+        self.assertIsNone(fu.read_grok_bot_cache(self.now))
+        self.write("sand.client.slice.account.d.weekly-usage.cache", self.reading(30, read_hours_ago=2))
+        self.write("sand.client.slice.account.e.weekly-usage.cache", self.reading(40, read_hours_ago=0.5))
+        self.assertEqual(fu.read_grok_bot_cache(self.now)["used_percent"], 40)
+
+    def test_dashboard_failure_falls_back_and_says_so(self) -> None:
+        self.write("sand.client.slice.account.a.weekly-usage.cache", self.reading(25, read_hours_ago=0))
+
+        def cursor_rpc(_token, name):
+            if name == "GetSandUsageStatus":
+                raise RuntimeError("HTTP 401")
+            return {"GetPlanInfo": {"planInfo": {"planName": "Pro"}}, "GetHardLimit": {},
+                    "GetCurrentPeriodUsage": {"planUsage": {"autoPercentUsed": 10, "apiPercentUsed": 5}}}[name]
+
+        with (
+            mock.patch.object(fu, "load_cursor_token", return_value={"token": "fixture"}),
+            mock.patch.object(fu, "cursor_rpc", side_effect=cursor_rpc),
+        ):
+            result = fu.fetch_cursor()
+        bot = result["grok_bot"]
+        self.assertEqual((bot["remaining_percent"], bot["source"]), (75.0, "grok_bot_app"))
+        self.assertNotIn("grok_bot", result.get("errors") or {})
+        pools = pet.build_pools({"cursor": result}, language="en")
+        self.assertEqual(pools["bot"]["remaining"], 75.0)
+        self.assertTrue(any(line.startswith("Read from the Grok Bot app") for line in pools["bot"]["extra"]))
+        with mock.patch.object(fu, "load_cursor_token", return_value={"token": "fixture"}), \
+                mock.patch.object(fu, "cursor_rpc", side_effect=lambda _t, name: {"GetSandUsageStatus": {"usagePercent": 5}}.get(name, {})):
+            live = fu.fetch_cursor()["grok_bot"]
+        self.assertEqual(live["remaining_percent"], 95.0)
+        self.assertNotIn("source", live)
 
 
 if __name__ == "__main__":
