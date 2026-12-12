@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- An imported Cursor usage CSV now counts toward the daily trend, model ranking and source share as Grok Build. It keeps the export's uncached input, cache write, cache read and output columns, so the main figure still leaves out cache reads. Desktop hook rows for the period the CSV covers are dropped, so nothing is counted twice. Import the original CSV again once: earlier imports kept only totals.
-- Grok Build is left out of API estimates; it has recorded amounts or is included in a subscription.
+- An imported Cursor usage CSV now counts toward the daily trend, model ranking and source share: grok-bot models as Grok Bot, which has its own quota on the same plan, and the rest as Grok Build. It keeps the export's uncached input, cache write, cache read and output columns, so the main figure still leaves out cache reads. Desktop hook rows for the period the CSV covers are dropped, so nothing is counted twice. Import the original CSV again once: earlier imports kept only totals.
+- Grok Build and Grok Bot are left out of API estimates; they have recorded amounts or are included in a plan.
 - When newer Grok Build sessions write no per-turn usage, the panel and report give the date of the last record and how many later sessions had none, instead of only "no records".
 - The desktop hook counts its runs and how many carried token counts (counts only, never the payload), so the panel and report can say whether it never ran or ran without tokens.
 - Packaged builds repoint hooks they installed in Grok and Cursor when the program moves or an older copy wrote them. Other tools' hooks are untouched.

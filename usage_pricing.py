@@ -43,9 +43,9 @@ def summarize_estimate(rows) -> tuple[int | None, tuple[str, ...]]:
 def estimate_by_source(rows):
     groups = defaultdict(list)
     for row in rows:
-        # Grok Build records real amounts or is included in a subscription;
+        # Grok Build and Grok Bot record real amounts or are included in a plan;
         # API list prices only apply to Claude Code and Codex.
-        if usage_group(row.source) != "grok_build":
+        if usage_group(row.source) not in ("grok_build", "grok_bot"):
             groups[usage_group(row.source)].append(row)
     return {source: summarize_estimate(records) for source, records in groups.items()}
 

@@ -23,6 +23,9 @@ TokenRow = tuple[int, str, int, int, int, int]
 # Cursor's export splits Total Tokens into these four disjoint columns.
 SPLIT_COLUMNS = ("Input (w/o Cache Write)", "Input (w/ Cache Write)", "Cache Read", "Output Tokens")
 SOURCE = "cursor_csv"
+# Grok Bot rides on the same Cursor plan but has its own quota, so its rows stay apart.
+BOT_SOURCE = "grok_bot"
+BOT_MODEL_PREFIX = "grok-bot"
 
 
 @dataclass(frozen=True)
@@ -108,7 +111,8 @@ def _load(path: Path) -> CursorHistory:
 
 def usage_rows(history: CursorHistory, start: int | None = None):
     """Chart rows for the imported export; the export has no project names."""
-    return tuple(UsageRow(minute, SOURCE, model, "", fresh, write, read, output, 0, 1)
+    return tuple(UsageRow(minute, BOT_SOURCE if model.startswith(BOT_MODEL_PREFIX) else SOURCE,
+                          model, "", fresh, write, read, output, 0, 1)
                  for minute, model, fresh, write, read, output in history.rows
                  if start is None or minute >= start)
 

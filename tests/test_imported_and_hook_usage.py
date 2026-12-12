@@ -46,11 +46,12 @@ class CsvImportTests(Temp):
                                          (minute("2026-12-11T11:36:58+00:00"), "grok-bot-default", 200, 1000, 50000, 30)))
         self.assertEqual(cursor_spend.load_history(self.root), imported)
         rows = cursor_spend.usage_rows(imported)
-        self.assertEqual({row.source for row in rows}, {"cursor_csv"})
+        self.assertEqual([row.source for row in rows], ["cursor_csv", "grok_bot"])
         self.assertEqual(rows[1].total, 1230)  # Total Tokens minus cache reads
         self.assertEqual(rows[1].cache_read, 50000)
         self.assertEqual(cursor_spend.usage_rows(imported, start=rows[1].minute), rows[1:])
         self.assertEqual(local_usage_sources.usage_group("cursor_csv"), "grok_build")
+        self.assertEqual(local_usage_sources.usage_group("grok_bot"), "grok_bot")
 
     def test_exports_without_split_columns_and_older_snapshots_add_no_chart_rows(self):
         source = self.root / "old.csv"
@@ -73,7 +74,8 @@ class MergedRowsTests(Temp):
         now = int(datetime.now(UTC).timestamp() // 60)
         covered, later = now - 120, now - 30
         (self.root / cursor_spend.HISTORY_SNAPSHOT).write_text(json.dumps({
-            "days": [], "entries": [], "rows": [[covered, "grok-bot-default", 100, 0, 900, 10]]}), encoding="utf-8")
+            "days": [], "entries": [], "rows": [[covered - 1, "grok-bot-default", 40, 0, 0, 4],
+                                                [covered, "cursor-grok-4.6-high", 100, 0, 900, 10]]}), encoding="utf-8")
         ledger_rows = (UsageRow(covered - 5, "cursor_ide", "grok", "app", 7, 0, 0, 1, 0, 1),
                        UsageRow(later, "cursor_ide", "grok", "app", 3, 0, 0, 1, 0, 1),
                        UsageRow(later, "codex", "gpt", "app", 50, 0, 5, 5, 0, 1))
@@ -82,12 +84,14 @@ class MergedRowsTests(Temp):
             rows = module._rows()
             view = module.refresh({"usage": True}).snapshot["view"]
         self.assertEqual([(row.source, row.minute) for row in rows],
-                         [("cursor_csv", covered), ("cursor_ide", later), ("codex", later)])
+                         [("grok_bot", covered - 1), ("cursor_csv", covered), ("cursor_ide", later), ("codex", later)])
         grok = dict(view.sources)["grok_build"]
         self.assertEqual(grok, (103, 0, 900, 11))
+        self.assertEqual(dict(view.sources)["grok_bot"], (40, 0, 0, 4))
 
     def test_api_estimates_leave_grok_build_out(self):
-        rows = (UsageRow(1, "cursor_csv", "grok-bot-default", "", 10, 0, 0, 1, 0, 1),
+        rows = (UsageRow(1, "cursor_csv", "cursor-grok-4.6-high", "", 10, 0, 0, 1, 0, 1),
+                UsageRow(1, "grok_bot", "grok-bot-default", "", 10, 0, 0, 1, 0, 1),
                 UsageRow(1, "grok_build", "grok-4.5-build", "", 10, 0, 0, 1, 0, 1, 10**9),
                 UsageRow(1, "codex", "gpt-5", "", 10, 0, 0, 1, 0, 1))
         self.assertEqual(set(estimate_by_source(rows)), {"codex"})
@@ -203,14 +207,16 @@ class ReportTests(Temp):
 
     def test_imported_csv_rows_are_charted_as_grok_build(self):
         now = int(datetime.now(UTC).timestamp() // 60)
-        rows = (UsageRow(now, "cursor_csv", "grok-bot-default", "", 100, 5, 900, 10, 0, 1),
+        rows = (UsageRow(now, "cursor_csv", "cursor-grok-4.6-high", "", 100, 5, 900, 10, 0, 1),
+                UsageRow(now, "grok_bot", "grok-bot-default", "", 40, 0, 0, 4, 0, 1),
                 UsageRow(now, "codex", "gpt", "app", 10, 0, 5, 2, 0, 1))
         entries = (("2026-12-11 01:00:00", "Included", "grok-bot-default", 1015, None, "Included"),)
         static, data = self.report(rows, cursor_entries=entries, cursor_spend=(("2026-12-11", (0, 0, 1)),))
         self.assertIn("grok_build", data["sources"])
-        self.assertIn("grok-bot-default", {row[3] for row in data["rows"]})
+        self.assertIn("grok_bot", data["sources"])
+        self.assertIn("cursor-grok-4.6-high", {row[3] for row in data["rows"]})
         self.assertNotIn('id="cursor-reimport-split"', static)
-        static, _data = self.report(rows[1:], cursor_entries=entries, cursor_spend=(("2026-12-11", (0, 0, 1)),))
+        static, _data = self.report(rows[2:], cursor_entries=entries, cursor_spend=(("2026-12-11", (0, 0, 1)),))
         self.assertIn('id="cursor-reimport-split"', static)
 
     def test_terminal_and_desktop_rows_explain_missing_usage(self):

@@ -218,7 +218,7 @@ _EN = {
     "report.cursor_token_total": "CSV token total",
     "report.cursor_token_rows": "{count} rows with token counts",
     "report.cursor_reimport_split": "This import came from an older version and kept only totals. Import the original CSV again to count it in the trend and rankings.",
-    "report.cursor_history_scope": "The total uses the export's Total Tokens, including cache reads. After you import again, its columns count toward the daily trend and rankings (as Grok Build) and replace desktop capture for the same period, so nothing is counted twice.",
+    "report.cursor_history_scope": "The total uses the export's Total Tokens, including cache reads. After you import again, its columns count toward the daily trend and rankings (grok-bot models as Grok Bot, the rest as Grok Build) and replace desktop capture for the same period, so nothing is counted twice.",
     "report.cursor_reimport": "The earlier import kept only cost summaries. Re-import the original CSV to see models and tokens.",
     "report.cursor_entries": "View individual records",
     "report.all_models": "All models",

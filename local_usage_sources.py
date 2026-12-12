@@ -33,7 +33,10 @@ MAX_FILE_BYTES = 8 * 1024 * 1024
 
 
 def usage_group(source: str) -> str:
-    """Grok Build's desktop source (formerly Cursor) and its CSV export count as Grok Build."""
+    """Grok Build's desktop source (formerly Cursor) and its CSV rows count as Grok Build.
+
+    Grok Bot rows from the same export keep their own group: separate quota.
+    """
     return "grok_build" if source in ("cursor_ide", "cursor_csv") else source
 
 

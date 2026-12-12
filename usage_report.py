@@ -490,8 +490,8 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 <h2>{esc("cursor_history", "Cursor CSV 历史用量")}</h2>
 <p>{esc("cursor_token_total", "CSV Token 合计")} <strong class="cost-value" id="cursor-token-total">{csv_total}</strong>
  · {esc("cursor_token_rows", "{count} 条有 Token 数", count=f"{len(known_tokens):,}")}</p>
-{"" if any(row.source == "cursor_csv" for row in rows) else f'<p id="cursor-reimport-split">{esc("cursor_reimport_split", "这份导入来自旧版本，只保存了合计。重新导入原 CSV 后才会计入趋势和排行。")}</p>'}
-<p>{esc("cursor_history_scope", "合计采用导出文件的 Total Tokens，含缓存读取。重新导入后，各列会计入每日趋势和排行（归入 Grok Build），并替代同一时段的桌面采集，不重复统计。")}</p>
+{"" if any(row.source in ("cursor_csv", "grok_bot") for row in rows) else f'<p id="cursor-reimport-split">{esc("cursor_reimport_split", "这份导入来自旧版本，只保存了合计。重新导入原 CSV 后才会计入趋势和排行。")}</p>'}
+<p>{esc("cursor_history_scope", "合计采用导出文件的 Total Tokens，含缓存读取。重新导入后，各列会计入每日趋势和排行（grok-bot 模型归入 Grok Bot，其余归入 Grok Build），并替代同一时段的桌面采集，不重复统计。")}</p>
 <details><summary>{esc("cursor_entries", "查看逐条记录")}</summary>
 <fieldset>
 <label>{esc("model", "模型")} <select id="cursor-model"><option value="">{esc("all_models", "所有模型")}</option></select></label>
