@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.6.1 — 2026-12-12
+
+Lizhu keeps the bamboo shoot. Git tag: `v0.6.1`.
+
+- Lizhu now carries the bamboo shoot in its mouth while walking left or right, instead of putting it away.
+- After you drag Lizhu, it sits down in six frames and moves the shoot from its mouth to its paws, so the shoot no longer disappears.
+- The roadmap now matches the released versions; the `pet.py` split moves to v0.7.0.
+
 ## 0.6.0 — 2026-12-12
 
 Lizhu (栗竹) joins AI Quota Pet as an optional skin. Choose it under **Settings → Appearance**. Git tag: `v0.6.0`.
