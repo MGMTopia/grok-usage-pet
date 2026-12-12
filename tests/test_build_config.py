@@ -87,9 +87,8 @@ class BuildConfigTests(unittest.TestCase):
         self.assertIn("clock_module", spec)
         self.assertIn("localization", spec)
         workflow_test = (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
-        self.assertIn("app_update.py", workflow_test)
-        self.assertIn("quota_module.py", workflow_test)
-        self.assertIn("clock_module.py", workflow_test)
+        # Compile every module, so new files are never left out of CI.
+        self.assertIn("python -m compileall -q -l . tests", workflow_test)
 
     def test_skins_dir_only_contains_release_themes(self) -> None:
         import skin_catalog
