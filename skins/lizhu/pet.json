@@ -1,0 +1,119 @@
+{
+  "id": "lizhu",
+  "displayName": "栗竹",
+  "displayNames": {
+    "zh-CN": "栗竹",
+    "en": "Lizhu"
+  },
+  "description": "受秦岭棕色大熊猫启发的原创像素桌宠。",
+  "spritesheetPath": "spritesheet.webp",
+  "icon": "app.ico",
+  "iconPng": "app.png",
+  "spriteVersionNumber": 2,
+  "spriteEdgeMode": "matte-free",
+  "theme": {
+    "preset": "soft",
+    "bubbleDecoration": "bamboo",
+    "clockStyle": "bamboo",
+    "decoration": "none",
+    "bubbleFill": "#F5E6CB",
+    "inner": "#FFF7E7",
+    "bubbleOutline": "#806348",
+    "bubbleShadow": "#B79A75",
+    "label": "#36251E",
+    "labelHot": "#36251E",
+    "muted": "#765747",
+    "percentage": "#36251E",
+    "accent": "#3F5D43",
+    "barTrack": "#E0C7A0",
+    "barOk": "#517050",
+    "barMid": "#966321",
+    "barLow": "#A64735",
+    "tipFill": "#36251E",
+    "tipText": "#FFF7E7",
+    "tipOutline": "#B79A75",
+    "settingsBackground": "#F5E6CB"
+  },
+  "atlas": {
+    "width": 1536,
+    "height": 2288,
+    "cellWidth": 192,
+    "cellHeight": 208,
+    "columns": 8,
+    "rows": 11
+  },
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 6,
+      "ms": 265
+    },
+    "running-right": {
+      "row": 1,
+      "frames": 8,
+      "ms": 100
+    },
+    "running-left": {
+      "row": 2,
+      "frames": 8,
+      "ms": 100
+    },
+    "waving": {
+      "row": 3,
+      "frames": 4,
+      "ms": 220
+    },
+    "jumping": {
+      "row": 4,
+      "frames": 5,
+      "ms": 110
+    },
+    "failed": {
+      "row": 5,
+      "frames": 8,
+      "ms": 200
+    },
+    "waiting": {
+      "row": 6,
+      "frames": 6,
+      "ms": 290
+    },
+    "running": {
+      "row": 7,
+      "frames": 6,
+      "ms": 220
+    },
+    "review": {
+      "row": 8,
+      "frames": 6,
+      "ms": 290
+    }
+  },
+  "look": {
+    "rows": [
+      9,
+      10
+    ],
+    "framesPerRow": 8,
+    "origin": "up",
+    "order": "clockwise"
+  },
+  "extensionAnimations": {
+    "peek": {
+      "frames": 6,
+      "ms": 135
+    },
+    "settle": {
+      "frames": 5,
+      "ms": 100
+    },
+    "alarm": {
+      "frames": 6,
+      "ms": 170
+    },
+    "budget": {
+      "frames": 5,
+      "ms": 160
+    }
+  }
+}

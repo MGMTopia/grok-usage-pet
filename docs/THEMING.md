@@ -23,13 +23,13 @@ Built-in presets are `tech`, `soft`, and the compatibility-only `classic`.
 Supported shape values are `rounded`/`classic` for `bubbleStyle`,
 `rounded`/`square` for bars and tips, and `none`/`bow`/`circuit` for decoration.
 `bubbleDecoration` controls the small emblem above the quota, clock, and usage panels.
-It accepts `none`, `bow`, `circuit`, `paw`, `beret`, `pcb`, or `crt`. When omitted or
+It accepts `none`, `bow`, `circuit`, `paw`, `beret`, `pcb`, `crt`, or `bamboo`. When omitted or
 invalid, it follows `decoration` for backward compatibility. The main
 `decoration` token still controls menu marks; changing the
 quota emblem does not alter those surfaces.
 
 `clockStyle` selects the alarm clock drawn in the clock panel: `plain`,
-`circuit`, `bow`, `crt`, or `paw`. When omitted or invalid, `circuit` and
+`circuit`, `bow`, `crt`, `paw`, or `bamboo`. When omitted or invalid, `circuit` and
 `bow` decorations keep their matching clocks and every other skin uses
 `plain`. Every shipped skin sets its own clock; `plain` is the fallback for
 third-party skins.
@@ -67,6 +67,13 @@ themes belong there:
 - `original` — Classic Pip
 - `megumi-kato` — optional fan theme
 - `chujiu` — 布偶猫初九
+- `lizhu` — 栗竹 / Lizhu
+
+Lizhu keeps the standard 8×11 atlas in `spritesheet.webp`. Its optional
+`motions.webp` uses the same cell dimensions and contains four rows
+(`peek`, `settle`, `alarm`, `budget`, in that order). The manifest's
+`extensionAnimations` supplies the frame count and duration for each row.
+If the extra sheet is absent or invalid, the app uses its standard animations.
 
 Older 初九 drafts (legacy / v3 / archive copies of v4) and experiments live
 in `skins-archive/` or `work/` and are not packed. Copy a finished skin into

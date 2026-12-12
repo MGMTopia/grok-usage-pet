@@ -127,7 +127,7 @@ Copy-Item -LiteralPath $pyInstallerLicense -Destination (Join-Path $thirdPartyDi
 Copy-Item -LiteralPath $tclTkLicense.FullName -Destination (Join-Path $thirdPartyDir "TCL_TK_LICENSE.txt") -Force
 
 $skinRoot = Join-Path $out "_internal\skins"
-$releaseSkins = @("crt-crab", "original", "megumi-kato", "chujiu")
+$releaseSkins = @("crt-crab", "original", "megumi-kato", "chujiu", "lizhu")
 $allowedSkinFiles = @("pet.json", "spritesheet.webp", "app.ico", "app.png")
 $packedSkinDirs = @(Get-ChildItem -LiteralPath $skinRoot -Directory | ForEach-Object { $_.Name })
 $extraSkins = @($packedSkinDirs | Where-Object { $releaseSkins -notcontains $_ })
@@ -140,10 +140,12 @@ if ($missingSkins.Count -gt 0) {
 }
 foreach ($skinId in $releaseSkins) {
     $skinDir = Join-Path $skinRoot $skinId
+    $skinFiles = $allowedSkinFiles
+    if ($skinId -eq "lizhu") { $skinFiles += "motions.webp" }
     Get-ChildItem -LiteralPath $skinDir -Force | Where-Object {
-        $_.PSIsContainer -or ($allowedSkinFiles -notcontains $_.Name)
+        $_.PSIsContainer -or ($skinFiles -notcontains $_.Name)
     } | Remove-Item -Recurse -Force
-    foreach ($need in $allowedSkinFiles) {
+    foreach ($need in $skinFiles) {
         if (-not (Test-Path (Join-Path $skinDir $need))) { throw "pack missing skins\$skinId\$need" }
     }
 }

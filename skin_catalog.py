@@ -16,7 +16,7 @@ DEFAULT_ATLAS = {
     "columns": 8,
     "rows": 11,
 }
-RELEASE_SKIN_IDS = ("crt-crab", "original", "megumi-kato", "chujiu")
+RELEASE_SKIN_IDS = ("crt-crab", "original", "megumi-kato", "chujiu", "lizhu")
 MAX_ATLAS_DIMENSION = 4096
 MAX_ATLAS_PIXELS = 16_777_216
 MAX_ATLAS_GRID = 64
@@ -25,6 +25,7 @@ MAX_ANIMATION_FRAMES = 64
 MAX_LOOK_ROWS = 4
 MIN_ANIMATION_MS = 16
 MAX_ANIMATION_MS = 10_000
+OPTIONAL_ANIMATIONS = ("peek", "settle", "alarm", "budget")
 
 
 def display_name(spec: dict, language: str) -> str:
@@ -153,6 +154,21 @@ class SkinCatalog:
                 ),
             }
         spec["animations"] = animations
+        raw_extensions = spec.get("extensionAnimations")
+        extensions = {}
+        if isinstance(raw_extensions, dict) and self.extension_path(skin_id) is not None:
+            for row, name in enumerate(OPTIONAL_ANIMATIONS):
+                cfg = raw_extensions.get(name)
+                if not isinstance(cfg, dict):
+                    continue
+                count = _bounded_int(cfg.get("frames"), 0, 1, atlas["columns"])
+                if count:
+                    extensions[name] = {
+                        "row": row,
+                        "frames": count,
+                        "ms": _bounded_int(cfg.get("ms"), 150, MIN_ANIMATION_MS, MAX_ANIMATION_MS),
+                    }
+        spec["extensionAnimations"] = extensions
         raw_look = spec.get("look") if isinstance(spec.get("look"), dict) else {}
         raw_rows = raw_look.get("rows") if isinstance(raw_look.get("rows"), list) else [9, 10]
         look_rows: list[int] = []
@@ -188,6 +204,10 @@ class SkinCatalog:
         if Path(str(spec["spritesheetPath"])).suffix.lower() != ".webp":
             spec["spritesheetPath"] = "spritesheet.webp"
         return spec
+
+    def extension_path(self, skin_id: str) -> Path | None:
+        path = self._child_file(skin_id, "motions.webp")
+        return path if path is not None and path.is_file() else None
 
     def atlas_path(self, skin_id: str) -> Path | None:
         if not is_safe_skin_id(skin_id):

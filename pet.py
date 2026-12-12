@@ -70,7 +70,7 @@ from pet_view_model import (
     remaining_bar_level,
     visible_quota_rows,
 )
-from skin_catalog import SkinCatalog
+from skin_catalog import OPTIONAL_ANIMATIONS, SkinCatalog
 
 DATA_DIR = fu.data_dir()
 LOCK_FILE = DATA_DIR / "pet.lock"
@@ -262,8 +262,8 @@ _THEME_ENUM_KEYS = {
     "barStyle": ("bar_style", {"rounded", "square"}),
     "tipStyle": ("tip_style", {"rounded", "square"}),
     "decoration": ("decoration", {"none", "bow", "circuit"}),
-    "bubbleDecoration": ("bubble_decoration", {"none", "bow", "circuit", "paw", "beret", "pcb", "crt"}),
-    "clockStyle": ("clock_style", {"plain", "circuit", "bow", "crt", "paw"}),
+    "bubbleDecoration": ("bubble_decoration", {"none", "bow", "circuit", "paw", "beret", "pcb", "crt", "bamboo"}),
+    "clockStyle": ("clock_style", {"plain", "circuit", "bow", "crt", "paw", "bamboo"}),
 }
 _SESSION_LAYOUT_KEYS = SESSION_LAYOUT_KEYS
 _ACTIVE_STYLE: dict | None = None
@@ -295,7 +295,7 @@ ANIM_MS = {
     "running": 140,
     "review": 200,
 }
-ONESHOT_ANIMS = {"jumping", "waving", "failed", "waiting"}
+ONESHOT_ANIMS = {"jumping", "waving", "failed", "waiting", *OPTIONAL_ANIMATIONS}
 LOOK_ROWS = ((9, 8), (10, 8))
 
 try:
@@ -491,8 +491,9 @@ def activate_skin(skin_id: str) -> str:
             ms[name] = int(cfg["ms"])
     if parsed:
         ANIMATIONS = parsed
+    ms.update({name: cfg["ms"] for name, cfg in spec["extensionAnimations"].items()})
     if ms:
-        ANIM_MS = {**ANIM_MS, **ms}
+        ANIM_MS = ms
     look = spec.get("look") or {}
     rows = look.get("rows") or [9, 10]
     fpr = int(look.get("framesPerRow") or 8)
@@ -575,6 +576,16 @@ def _hex_rgb(value: str) -> tuple[int, int, int]:
 def bubble_decoration_ops(mark: str, ui: dict) -> list[dict]:
     """Canvas ops for the panel emblem, centered at the bubble's top edge."""
     kind = mark
+    if kind == "bamboo":
+        green, edge = ui["accent"], ui["label"]
+        return [
+            {"op": "polygon", "xy": (-2, 1, -15, -3, -22, -15, -10, -15, -3, -9, 2, -2),
+             "fill": green, "outline": edge, "width": 1},
+            {"op": "polygon", "xy": (0, 0, 6, -10, 19, -16, 16, -6, 8, 1),
+             "fill": green, "outline": edge, "width": 1},
+            {"op": "line", "xy": (-12, -10, 0, 0, 10, -8), "fill": ui["inner"], "width": 1},
+            {"op": "line", "xy": (0, 0, -3, 5), "fill": edge, "width": 2},
+        ]
     if kind == "crt":
         edge = ui["pct"]
         case = ui["bar_track"]
@@ -960,8 +971,8 @@ def load_atlas_frames() -> dict[str, list]:
     dh = SPRITE_H
     resample = Image.Resampling.NEAREST
     frames: dict[str, list] = {}
-    for name, (row, count) in ANIMATIONS.items():
-        clip: list = []
+    def load_row(source, row: int, count: int) -> list:
+        clip = []
         for column in range(count):
             box = (
                 column * CELL_W,
@@ -969,24 +980,29 @@ def load_atlas_frames() -> dict[str, list]:
                 (column + 1) * CELL_W,
                 (row + 1) * CELL_H,
             )
-            im = atlas.crop(box)
+            im = source.crop(box)
             if (dw, dh) != (CELL_W, CELL_H):
                 im = im.resize((dw, dh), resample)
             clip.append(_to_photo(im))
-        frames[name] = clip
+        return clip
+
+    for name, (row, count) in ANIMATIONS.items():
+        frames[name] = load_row(atlas, row, count)
+    skin_id = active_skin_id()
+    extras = load_skin_spec(skin_id)["extensionAnimations"]
+    path = SKIN_CATALOG.extension_path(skin_id) if extras else None
+    if path is not None:
+        source = _open_skin_image(
+            path,
+            {"WEBP"},
+            expected_size=(ATLAS_SIZE[0], CELL_H * len(OPTIONAL_ANIMATIONS)),
+        )
+        if source is not None:
+            for name, cfg in extras.items():
+                frames[name] = load_row(source, cfg["row"], cfg["frames"])
     looks: list = []
     for row, count in LOOK_ROWS:
-        for column in range(count):
-            box = (
-                column * CELL_W,
-                row * CELL_H,
-                (column + 1) * CELL_W,
-                (row + 1) * CELL_H,
-            )
-            im = atlas.crop(box)
-            if (dw, dh) != (CELL_W, CELL_H):
-                im = im.resize((dw, dh), resample)
-            looks.append(_to_photo(im))
+        looks.extend(load_row(atlas, row, count))
     frames["_looks"] = looks
     return frames
 
@@ -2443,16 +2459,17 @@ class UsagePet:
         self._play_oneshot("waving")
         self._last_activity = now
 
-    def _play_oneshot(self, name: str) -> None:
+    def _play_oneshot(self, name: str, *, reverse: bool = False) -> None:
         if name not in self._anims:
             return
         self._oneshot = name
+        self._reverse_oneshot = reverse
         if self._anim == name:
             self._frame = 0
             self._frame_acc = 0.0
 
     def _play_module_reaction(self, name: str) -> None:
-        if self._drag or self._oneshot in {"waving", "jumping"}:
+        if self._drag or self._oneshot in {"waving", "jumping", "alarm"}:
             return
         self._play_oneshot(name)
 
@@ -2491,7 +2508,17 @@ class UsagePet:
         # ambient waiting/running/review states; otherwise a fresh machine with
         # no snapshot yet, an in-flight refresh, or an open quota bubble can
         # calculate a look target but never display any of the 16 look frames.
+        previous = getattr(self, "_look_target", None)
         self._look_target = self._look_index()
+        if "peek" in self._anims and not self._drag:
+            if previous is None and self._look_target is not None and self._oneshot is None:
+                self._play_oneshot("peek")
+            elif previous is not None and self._look_target is None and self._anim in {"peek", "look"}:
+                if self._oneshot in (None, "peek"):
+                    index = self._frame if self._anim == "peek" else len(self._anims["peek"]) - 1
+                    self._play_oneshot("peek", reverse=True)
+                    if self._anim == "peek":
+                        self._frame = len(self._anims["peek"]) - 1 - index
         resolved = resolve_animation_state(
             dragging=bool(self._drag),
             drag_dx=getattr(self, "_drag_dx", 0),
@@ -2514,7 +2541,10 @@ class UsagePet:
                 return self._looks[self._look_frame % len(self._looks)]
         frames = self._anims.get(self._anim) or self._anims.get("idle") or []
         if frames:
-            return frames[self._frame % len(frames)]
+            index = self._frame % len(frames)
+            if self._anim == "peek" and getattr(self, "_reverse_oneshot", False):
+                index = len(frames) - 1 - index
+            return frames[index]
         mood = self.mood()
         return self._photos.get(mood) or self._photos.get("idle")
 
@@ -2710,8 +2740,11 @@ class UsagePet:
         if press is not None:
             dx = event.x_root - press[0]
             dy = event.y_root - press[1]
-            if dx * dx + dy * dy <= 36 and self._run_panel_action(hit):
+            moved = dx * dx + dy * dy > 36
+            if not moved and self._run_panel_action(hit):
                 return
+            if moved and "settle" in self._anims:
+                self._play_oneshot("settle")
         self._apply_layout()
         self.persist()
 
@@ -2897,12 +2930,20 @@ class UsagePet:
             self.info_panel = "clock"
         self._hover_open = True
         self._apply_layout()
-        if not self._drag:
-            self._play_module_reaction("jumping")
-            if self._oneshot == "jumping":
-                self._alarm_pulses = 1
+        self._play_alarm_pulse()
         self._play_alarm_sound()
         self._show_alarm_banner()
+
+    def _play_alarm_pulse(self) -> None:
+        if self._drag:
+            return
+        if "alarm" in self._anims:
+            self._play_oneshot("alarm")
+            self._alarm_pulses += 1
+        else:
+            self._play_module_reaction("jumping")
+            if self._oneshot == "jumping":
+                self._alarm_pulses += 1
 
     def _play_alarm_sound(self) -> None:
         def work() -> None:
@@ -4233,7 +4274,7 @@ class UsagePet:
         self.persist()
         if not muted:
             self._usage_budget_notice = time.monotonic() + 5, levels
-            self._play_module_reaction("jumping")
+            self._play_module_reaction("budget" if "budget" in getattr(self, "_anims", ()) else "jumping")
 
     def _show_usage_report(self, path: Path) -> None:
         try:
@@ -4497,10 +4538,8 @@ class UsagePet:
                 self.persist()
             elif self.clock_state.get("timer_ringing") and not self._drag:
                 pulses = getattr(self, "_alarm_pulses", 0)
-                if self._oneshot is None and pulses < 4:
-                    self._play_module_reaction("jumping")
-                    if self._oneshot == "jumping":
-                        self._alarm_pulses = pulses + 1
+                if self._oneshot is None and pulses < (1 if "alarm" in self._anims else 4):
+                    self._play_alarm_pulse()
         self.draw()
         self.root.after(TICK_MS, self.animate)
         host = getattr(self, "_modules", None)
