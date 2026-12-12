@@ -10,9 +10,11 @@
 
 鼠标靠近**旧壳寄居蟹**，就能看到 5 小时和周额度还剩多少。停在一行上看重置时间，双击寄居蟹可以在本次运行中固定面板。上图截自 Windows 本地应用，额度为示例数据。
 
+在 **设置 → 外观** 可以选用棕色大熊猫 **栗竹**。 [查看栗竹动作表](docs/art/lizhu/README.md)
+
 ## 安装
 
-1. 从[最新版发布页](https://github.com/MGMTopia/grok-usage-pet/releases/latest)下载 Windows ZIP。v0.5.3 包名为 **`GrokUsagePet-v0.5.3-Windows-x64.zip`**，支持 Windows 10/11 x64，无需安装 Python。
+1. 从[最新版发布页](https://github.com/MGMTopia/grok-usage-pet/releases/latest)下载 Windows ZIP。v0.6.0 包名为 **`GrokUsagePet-v0.6.0-Windows-x64.zip`**，支持 Windows 10/11 x64，无需安装 Python。
 2. 解压**整个文件夹**（含 `_internal`），双击 `GrokUsagePet.exe`。
 3. 在本机登录你使用的工具。Codex 用 `codex login` 登录 ChatGPT 账号，Claude Code 在会话中输入 `/login` 登录 Claude 订阅账号。登录后可右键寄居蟹选择「刷新」。
 

@@ -12,11 +12,13 @@
 
 Hover over **CRT Crab** to see how much of your five-hour and weekly subscription allowance is left. Hover over a quota row to see when it resets. Double-click the crab to pin the panel for the current session. The screenshot shows the Windows app with sample data.
 
+Choose **Lizhu**, the brown panda, in **Settings → Appearance**. [Lizhu's animations](docs/art/lizhu/README.md)
+
 <a name="安装"></a>
 
 ## Install
 
-1. Download the Windows ZIP from the [latest release](https://github.com/MGMTopia/grok-usage-pet/releases/latest). The v0.5.3 package is **`GrokUsagePet-v0.5.3-Windows-x64.zip`**. Windows 10/11 x64 can run the portable build without Python.
+1. Download the Windows ZIP from the [latest release](https://github.com/MGMTopia/grok-usage-pet/releases/latest). The v0.6.0 package is **`GrokUsagePet-v0.6.0-Windows-x64.zip`**. Windows 10/11 x64 can run the portable build without Python.
 2. Extract the **entire folder**, including `_internal`, and open `GrokUsagePet.exe`.
 3. Sign in locally to the tool you use. Use `codex login` with your ChatGPT account, or enter `/login` in Claude Code with your Claude subscription. Right-click the crab and choose **Refresh** after signing in.
 
