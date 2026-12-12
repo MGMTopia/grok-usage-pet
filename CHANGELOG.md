@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.6.0 — 2026-12-12
+
+Lizhu (栗竹) joins AI Quota Pet as an optional skin. Choose it under **Settings → Appearance**. Git tag: `v0.6.0`.
+
+- Lizhu is an original pixel-art brown panda that pauses halfway through a bamboo shoot to look at the pointer, then goes back to eating. It has animated left and right steps, 16 gaze directions, and a sit-down after dragging.
+- The quota, clock, and token panels use Lizhu's cream and bamboo-green palette, with a bamboo emblem and matching alarm clock. Lizhu has dedicated reactions for countdowns and daily budget reminders.
+- CRT Crab remains the default. Existing skins and their selections are preserved.
+
 ## 0.5.3 — 2026-12-12
 
 A maintenance release with no visible changes. Git tag: `v0.5.3`.

@@ -111,6 +111,9 @@ def _draw_alarm_clock(c, cx: float, cy: float, radius: float, ui: dict, view: di
     if style_key == "paw":
         _draw_paw_clock(c, cx, cy, radius, ui, view, hour_deg, minute_deg, second_deg)
         return
+    if style_key == "bamboo":
+        _draw_bamboo_clock(c, cx, cy, radius, ui, view, hour_deg, minute_deg, second_deg, accent)
+        return
     c.create_oval(cx - radius, cy - radius, cx + radius, cy + radius, fill=face, outline=outline, width=2)
     c.create_rectangle(cx - 14, cy - radius - 8, cx - 4, cy - radius + 2, fill=outline, outline="")
     c.create_rectangle(cx + 4, cy - radius - 8, cx + 14, cy - radius + 2, fill=outline, outline="")
@@ -124,6 +127,24 @@ def _countdown_arc(c, cx: float, cy: float, r: float, view: dict, color: str) ->
         return
     extent = max(8.0, min(359.0, 360.0 * float(view.get("progress") or 0)))
     c.create_arc(cx - r, cy - r, cx + r, cy + r, start=90, extent=-extent, style=tk.ARC, outline=color, width=3)
+
+
+def _draw_bamboo_clock(c, cx, cy, radius, ui, view, hour_deg, minute_deg, second_deg, accent) -> None:
+    ink, green = ui["label"], ui["accent"]
+    for sign in (-1, 1):
+        c.create_line(cx + 12 * sign, cy + 14, cx + 18 * sign, cy + 27, fill=green, width=5)
+    c.create_oval(cx - radius, cy - radius, cx + radius, cy + radius, fill=green, outline=ink, width=2)
+    r = radius - 4
+    c.create_oval(cx - r, cy - r, cx + r, cy + r, fill=ui["inner"], outline=ui["bubble_outline"], width=2)
+    _countdown_arc(c, cx, cy, r - 3, view, accent)
+    for quarter in range(4):
+        angle = quarter * math.pi / 2
+        x, y = cx + (r - 7) * math.cos(angle), cy + (r - 7) * math.sin(angle)
+        c.create_rectangle(x - 1, y - 1, x + 1, y + 1, fill=ink, outline="")
+    _alarm_hand(c, cx, cy, r * .43, hour_deg, ink, 3)
+    _alarm_hand(c, cx, cy, r * .63, minute_deg, green, 2)
+    _alarm_hand(c, cx, cy, r * .69, second_deg, accent, 1)
+    c.create_oval(cx - 2, cy - 2, cx + 2, cy + 2, fill=ink, outline="")
 
 
 def _draw_crt_clock(c, cx, cy, radius, ui, view, tick, hour_deg, minute_deg, second_deg) -> None:

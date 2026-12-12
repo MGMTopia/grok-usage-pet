@@ -180,6 +180,7 @@ class SourceSmokeTests(unittest.TestCase):
             "megumi-kato": ("beret", "create_polygon"),
             "original": ("pcb", "create_rectangle"),
             "chujiu": ("paw", "create_oval"),
+            "lizhu": ("bamboo", "create_polygon"),
         }
         try:
             for skin_id, (mark, required_shape) in expected.items():
@@ -208,12 +209,32 @@ class SourceSmokeTests(unittest.TestCase):
             "original": ("经典机器人皮普", "Classic Pip"),
             "megumi-kato": ("加藤惠", "Megumi Kato"),
             "chujiu": ("布偶猫初九", "Chujiu the Ragdoll"),
+            "lizhu": ("栗竹", "Lizhu"),
         }
         for skin_id, pair in names.items():
             with self.subTest(skin=skin_id):
                 spec = pet.load_skin_spec(skin_id)
                 self.assertEqual(tuple(display_name(spec, lang) for lang in ("zh-CN", "en")), pair)
         self.assertEqual(display_name({"displayName": "Older skin"}, "en"), "Older skin")
+
+    def test_lizhu_standard_and_extension_atlases_load(self) -> None:
+        try:
+            pet.activate_skin("lizhu")
+            with mock.patch.object(pet, "_to_photo", side_effect=lambda image: image):
+                frames = pet.load_atlas_frames()
+            self.assertEqual(len(frames["_looks"]), 16)
+            for name, count in {"peek": 6, "settle": 5, "alarm": 6, "budget": 5}.items():
+                self.assertEqual(len(frames[name]), count)
+                self.assertTrue(all(frame.getchannel("A").getbbox() for frame in frames[name]))
+            with mock.patch.object(pet.SKIN_CATALOG, "extension_path", return_value=None), mock.patch.object(
+                pet, "_to_photo", side_effect=lambda image: image
+            ):
+                fallback = pet.load_atlas_frames()
+            self.assertEqual(len(fallback["_looks"]), 16)
+            self.assertNotIn("alarm", fallback)
+        finally:
+            pet.activate_skin("original")
+        self.assertFalse(pet.load_skin_spec("original")["extensionAnimations"])
 
     def test_theme_app_icons_are_skin_portraits(self) -> None:
         import skin_catalog

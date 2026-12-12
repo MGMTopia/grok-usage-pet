@@ -27,6 +27,12 @@ may be redistributed with AI Quota Pet under the same MIT terms as the
 source code. Reference photographs used while drawing the theme are not
 shipped and are not licensed by this notice.
 
+## Lizhu theme
+
+The `skins/lizhu/` theme is original project pixel artwork inspired by Qinling
+brown giant pandas. Its atlases and icons may be redistributed with AI Quota
+Pet under the same MIT terms as the source code.
+
 ## Megumi Kato fan theme
 
 The `skins/megumi-kato/` theme and related character artwork are unofficial fan
