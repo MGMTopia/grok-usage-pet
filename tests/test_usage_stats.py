@@ -89,6 +89,26 @@ class UsageStatsTests(unittest.TestCase):
             self.assertIs(host.get("usage"), module)
             self.assertFalse(module.ledger.database.exists())
 
+    def test_refresh_marks_grok_build_only_when_its_sessions_folder_exists(self):
+        # Grok Build users keep their spend rows on days without Grok turns.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            module = UsageStatsModule(root, ())
+            scan = ScanResult(False, (), (), 0, 0)
+            sessions = root / "grok" / "sessions"
+            for folder, expected in ((None, False), (sessions, False), (sessions, True)):
+                if expected:
+                    sessions.mkdir(parents=True)
+                module.ledger.grok_sessions = folder
+                with patch.object(module.ledger, "scan", return_value=scan):
+                    view = module.refresh({"usage": True}).snapshot["view"]
+                self.assertIs(view.grok_seen, expected, folder)
+            # A file with the folder's name is not an installation.
+            sessions.rmdir()
+            sessions.write_text("", encoding="utf-8")
+            with patch.object(module.ledger, "scan", return_value=scan):
+                self.assertFalse(module.refresh({"usage": True}).snapshot["view"].grok_seen)
+
     def test_worker_never_publishes_cancelled_results_and_clear_removes_files(self):
         with tempfile.TemporaryDirectory() as directory:
             module = UsageStatsModule(Path(directory), ())

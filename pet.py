@@ -2396,10 +2396,6 @@ class UsagePet:
             raise
         finally:
             self._layout_busy = False
-        print(
-            f"layout {self._geom} hover_open={self._hover_open} pinned={self.pinned}",
-            flush=True,
-        )
 
     def _load_sprites(self) -> None:
         if ImageTk is None:
@@ -4841,6 +4837,18 @@ class UsagePet:
         print("mainloop exit", flush=True)
 
 
+LOG_LIMIT = 1024 * 1024
+
+
+def rotate_log(path: Path, limit: int = LOG_LIMIT) -> None:
+    """Keep one previous log so pet.log never grows without bound."""
+    try:
+        if path.stat().st_size > limit:
+            os.replace(path, path.with_name(path.name + ".1"))
+    except OSError:
+        pass
+
+
 def smoke_test() -> None:
     if Image is None:
         raise RuntimeError("Pillow is not available")
@@ -4969,6 +4977,7 @@ def main() -> None:
         raise SystemExit(fu.exit_code_for_snapshot(snap))
 
     log = DATA_DIR / "pet.log"
+    rotate_log(log)
     try:
         sys.stderr = open(log, "a", encoding="utf-8")
         sys.stdout = sys.stderr

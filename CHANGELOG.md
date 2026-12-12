@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.5.3 — 2026-12-12
+
+A maintenance release with no visible changes. Git tag: `v0.5.3`.
+
+- The pet no longer writes a line to `pet.log` every time its window changes size. These lines made up most of the log, which grew without limit. `pet.log` is now moved to `pet.log.1` at start once it passes 1 MB, so existing large logs shrink too.
+- New tests cover the first-run guide (the choice is saved and the guide never returns), atomic writes of settings and usage snapshots (a failed write keeps the last good file), log rotation, and how the Grok Build rows decide this PC uses Grok Build.
+- The test suite cleans up its temporary folders without resource warnings, and CI compiles every module instead of a hand-kept list.
+
 ## 0.5.2 — 2026-12-12
 
 Clearer spend and a tidier usage panel and report. Git tag: `v0.5.2`.

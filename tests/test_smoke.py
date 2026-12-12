@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import atexit
 import json
 import os
+import shutil
 import tempfile
 import unittest
 import zipfile
@@ -9,10 +11,13 @@ from pathlib import Path
 from unittest import mock
 
 
-_IMPORT_ROOT = tempfile.TemporaryDirectory()
-os.environ["LOCALAPPDATA"] = str(Path(_IMPORT_ROOT.name) / "local")
-os.environ["GROK_HOME"] = str(Path(_IMPORT_ROOT.name) / "grok")
-_HOME_PATCH = mock.patch.object(Path, "home", return_value=Path(_IMPORT_ROOT.name) / "home")
+# Isolate user folders for the whole test run and remove them when it ends
+# (an implicit TemporaryDirectory cleanup would raise ResourceWarning).
+_IMPORT_ROOT = tempfile.mkdtemp(prefix="pet-tests-")
+atexit.register(shutil.rmtree, _IMPORT_ROOT, True)
+os.environ["LOCALAPPDATA"] = str(Path(_IMPORT_ROOT) / "local")
+os.environ["GROK_HOME"] = str(Path(_IMPORT_ROOT) / "grok")
+_HOME_PATCH = mock.patch.object(Path, "home", return_value=Path(_IMPORT_ROOT) / "home")
 _HOME_PATCH.start()
 
 from PIL import Image, ImageChops  # noqa: E402

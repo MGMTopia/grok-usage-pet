@@ -32,9 +32,6 @@ jobs:
         shell: pwsh
         run: ./run-tests.ps1 -PythonExe python
 
-      - name: Compile entry modules
-        run: >-
-          python -m compileall -q
-          pet.py fetch_usage.py watch_apps.py start_pet.py
-          app_version.py usage_model.py snapshot_store.py cursor_hooks.py
-          skin_catalog.py pet_view_model.py pet_settings.py info_modules.py quota_module.py clock_module.py app_update.py
+      # Every top-level module and test, so new files never need listing here.
+      - name: Compile all modules
+        run: python -m compileall -q -l . tests
