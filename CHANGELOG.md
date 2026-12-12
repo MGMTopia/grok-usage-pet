@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.5.2 — 2026-12-12
+
+Clearer spend and a tidier usage panel and report. Git tag: `v0.5.2`.
+
+- **Today's spend** lists every tool on the same row in the panel and the report: Grok Build amounts recorded locally, and Claude Code and Codex API estimates when estimates are on. Each amount shows the dates it covers.
+- Importing a legacy Cursor CSV now confirms how many rows and dollar amounts were read and refreshes the report, which keeps the CSV's model and token history. The desktop source is labeled "desktop (formerly Cursor)".
+- Grok Build and Cursor rows only appear on PCs that use Grok Build, record desktop usage or imported a CSV. Claude Code and Codex users get a shorter panel, and the spend section only appears once estimates are on.
+- The report's charts use each skin's own colors, matching the seven-day bars in the panel, instead of the same purple for every skin. The spend section follows the token totals, and history shorter than a week opens on the seven-day range.
+- The usage panel is laid out from top to bottom, so tool totals, spend rows and buttons no longer crowd each other or leave an empty gap.
+
 ## 0.5.1 — 2026-12-11
 
 Build tooling update. No changes to features or settings. Git tag: `v0.5.1`.

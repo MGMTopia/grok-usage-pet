@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import queue
+import sqlite3
 import threading
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from token_ledger import ScanResult, TokenLedger, UsageRow
 from ui_tokens import Theme
 from usage_report import write_report
 from usage_csv import write_csv
-from usage_pricing import summarize_estimate
+from usage_pricing import combine_estimates, estimate_by_source
 
 DATABASE = "token_ledger.sqlite"
 REPORT = Path("report") / "usage.html"
@@ -44,16 +45,17 @@ class UsageView:
     sources: tuple[tuple[str, tuple[int, int, int, int]], ...]
     has_data: bool
     scan: ScanResult
-    spend: tuple[int | None, int, int] = (None, 0, 0)
-    cursor_cost: int | None = None
-    cursor_imported: bool = False
+    today_spend: tuple[int | None, int, int] = (None, 0, 0)
+    cursor_summary: tuple[int | None, int, int] = (None, 0, 0)
     estimate: tuple[int | None, tuple[str, ...]] = (None, ())
+    source_estimates: dict[str, tuple[int | None, tuple[str, ...]]] = field(default_factory=dict)
+    # Grok Build is installed on this PC, even if it was not used today.
+    grok_seen: bool = False
 
 
 def summarize(rows: tuple[UsageRow, ...], earliest: int | None, scan: ScanResult, day_start: int,
               *, now: datetime | None = None, zone: tzinfo | None = None,
-              spend: tuple[int | None, int, int] = (None, 0, 0),
-              cursor_cost: int | None = None, cursor_imported: bool = False,
+              cursor_summary: tuple[int | None, int, int] = (None, 0, 0),
               estimate: bool = False) -> UsageView:
     now = (now or datetime.now(UTC)).astimezone(zone)
     today = (now - timedelta(hours=day_start)).date()
@@ -63,11 +65,20 @@ def summarize(rows: tuple[UsageRow, ...], earliest: int | None, scan: ScanResult
     sources = defaultdict(lambda: [0, 0, 0, 0])
     previous = 0
     today_rows = []
+    terminal_cost = None
+    terminal_unpriced = desktop_turns = 0
     for row in rows:
         wall_time = datetime.fromtimestamp(row.minute * 60, UTC).astimezone(zone)
         day = (wall_time - timedelta(hours=day_start)).date()
         days[day] += row.total
         if day == today:
+            if row.source == "grok_build":
+                if row.cost_ticks is None:
+                    terminal_unpriced += 1
+                else:
+                    terminal_cost = (terminal_cost or 0) + row.cost_ticks
+            elif row.source == "cursor_ide":
+                desktop_turns += row.calls
             if estimate:
                 today_rows.append(row)
             source_totals = sources[usage_group(row.source)]
@@ -78,10 +89,12 @@ def summarize(rows: tuple[UsageRow, ...], earliest: int | None, scan: ScanResult
         elif day == yesterday and ((wall_time.hour - day_start) % 24, wall_time.minute) <= clock_offset:
             previous += row.total
     week = tuple((day, days.get(day, 0)) for day in (today - timedelta(days=n) for n in range(6, -1, -1)))
-    cost = summarize_estimate(today_rows) if estimate else (None, ())
+    breakdown = estimate_by_source(today_rows) if estimate else {}
+    cost = combine_estimates(breakdown)
     return UsageView(days[today], previous, sum(values[2] for values in sources.values()), week,
                      tuple((source, tuple(values)) for source, values in sorted(sources.items())),
-                     earliest is not None, scan, spend, cursor_cost, cursor_imported, cost)
+                     earliest is not None, scan, (terminal_cost, terminal_unpriced, desktop_turns),
+                     cursor_summary, cost, breakdown)
 
 
 class UsageStatsModule:
@@ -115,12 +128,13 @@ class UsageStatsModule:
         scan = self.ledger.scan(cancelled=self._stop.is_set)
         if self._stop.is_set():
             return ModuleRefreshResult(ok=True)
-        start = int(datetime.now(UTC).timestamp() // 60) - 9 * 24 * 60
-        cursor = cursor_spend.load_spend(self.data_dir / cursor_spend.SNAPSHOT)
-        cursor_cost = sum(ticks for _, (ticks, _, _) in cursor) if any(priced for _, (_, priced, _) in cursor) else None
+        now = datetime.now(UTC)
+        start = int(now.timestamp() // 60) - 9 * 24 * 60
+        cursor = cursor_spend.load_history(self.data_dir)
         view = summarize(self.ledger.rows(start), self.ledger.earliest_minute(), scan, day_start,
-                         spend=self.ledger.spend_summary(), cursor_cost=cursor_cost, cursor_imported=bool(cursor),
-                         estimate=estimate)
+                         now=now, cursor_summary=cursor_spend.summarize_spend(cursor.days), estimate=estimate)
+        grok = self.ledger.grok_sessions
+        view = replace(view, grok_seen=grok is not None and grok.is_dir())
         return ModuleRefreshResult(ok=True, snapshot={"view": view})
 
     def request(self, day_start: int, *, estimate: bool = False) -> bool:
@@ -136,10 +150,18 @@ class UsageStatsModule:
 
         return self._start("csv", export)
 
-    def request_cursor_import(self, path: Path) -> bool:
+    def request_cursor_import(self, path: Path, day_start: int, hide_projects: bool, skin: Theme, language: str,
+                              icon: Path, *, cursor_capture: bool = False, estimate: bool = False) -> bool:
         def import_usage():
-            cursor_spend.import_export(path, self.data_dir / cursor_spend.SNAPSHOT)
-            return ModuleRefreshResult(ok=True)
+            imported = cursor_spend.import_export(path, self.data_dir / cursor_spend.HISTORY_SNAPSHOT)
+            snapshot = {"cursor_summary": cursor_spend.summarize_spend(imported.days),
+                        "cursor_token_rows": sum(row[3] is not None for row in imported.entries)}
+            try:
+                snapshot["report"] = self._save_report(day_start, hide_projects, skin, language, icon,
+                                                       cursor_capture=cursor_capture, estimate=estimate)
+            except (OSError, sqlite3.Error):
+                snapshot["report"] = None
+            return ModuleRefreshResult(ok=True, snapshot=snapshot)
 
         return self._start("cursor-import", import_usage)
 
@@ -149,16 +171,26 @@ class UsageStatsModule:
             result = self.refresh({"usage": True}, day_start=day_start, estimate=estimate)
             if self._stop.is_set() or result.snapshot is None:
                 return result
-            rows = self.ledger.rows()
-            if not self._stop.is_set():
-                path = self.data_dir / REPORT
-                write_report(path, rows, skin, language, day_start, hide_projects, icon=icon,
-                             scanning=result.snapshot["view"].scan.pending, cursor_capture=cursor_capture, estimate=estimate,
-                             cursor_spend=cursor_spend.load_spend(self.data_dir / cursor_spend.SNAPSHOT))
+            path = self._save_report(day_start, hide_projects, skin, language, icon,
+                                     scanning=result.snapshot["view"].scan.pending,
+                                     cursor_capture=cursor_capture, estimate=estimate)
+            if path is not None:
                 result.snapshot["report"] = path
             return result
 
         return self._start("report", render)
+
+    def _save_report(self, day_start, hide_projects, skin, language, icon, *, scanning=False,
+                     cursor_capture=False, estimate=False) -> Path | None:
+        rows = self.ledger.rows()
+        if self._stop.is_set():
+            return None
+        path = self.data_dir / REPORT
+        cursor = cursor_spend.load_history(self.data_dir)
+        write_report(path, rows, skin, language, day_start, hide_projects, icon=icon, scanning=scanning,
+                     cursor_capture=cursor_capture, estimate=estimate,
+                     cursor_spend=cursor.days, cursor_entries=cursor.entries)
+        return path
 
     def _start(self, job, action) -> bool:
         if self.busy:
@@ -184,6 +216,7 @@ class UsageStatsModule:
         if self.busy:
             raise RuntimeError("Usage operation still running")
         (self.data_dir / REPORT).unlink(missing_ok=True)
+        (self.data_dir / cursor_spend.HISTORY_SNAPSHOT).unlink(missing_ok=True)
         (self.data_dir / cursor_spend.SNAPSHOT).unlink(missing_ok=True)
         for suffix in ("", "-journal", "-wal", "-shm"):
             (self.data_dir / (DATABASE + suffix)).unlink(missing_ok=True)

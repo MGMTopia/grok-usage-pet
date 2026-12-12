@@ -13,6 +13,8 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path, PureWindowsPath
 
+from localization import tr
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS local_turns (
     source TEXT NOT NULL, id TEXT NOT NULL, minute INTEGER NOT NULL,
@@ -41,6 +43,38 @@ def format_cost(ticks: int | None, *, compact: bool = False) -> str:
         return f"USD {amount:,.2f}"
     whole, decimal = f"{amount:.10f}".split(".")
     return f"USD {whole}.{decimal.rstrip('0').ljust(2, '0')}"
+
+
+def spend_overview(language, terminal, csv_cost, estimates, *, estimate_today: bool):
+    """Use the same source and amount order in the desktop panel and report."""
+    for source in ("codex", "claude_code", "grok_build"):
+        ticks, unpriced = estimates.get(source, (None, ()))
+        if source == "grok_build" and estimate_today:
+            if terminal is None:
+                key, caption, ticks = "spend_terminal_empty_today", "今日终端暂无金额", None
+            else:
+                key, caption, ticks = "spend_terminal_today", "今日终端花费", terminal
+        elif source == "grok_build" and terminal is not None and csv_cost is not None:
+            key, caption, ticks = "spend_split", "按来源列出", None
+        elif source == "grok_build" and terminal is not None:
+            key, caption, ticks = "spend_recorded", "终端历史累计", terminal
+        elif source == "grok_build" and csv_cost is not None:
+            key, caption, ticks = "spend_csv", "CSV 导入范围", csv_cost
+        elif ticks is not None:
+            if estimate_today:
+                key, caption = "spend_estimated_today", "今日 API 估算"
+            else:
+                key, caption = "spend_estimated_history", "历史 API 估算"
+            status = tr(language, f"usage.{key}", caption)
+            if unpriced:
+                status += tr(language, "usage.spend_partial_suffix", "（部分）")
+            yield source, status, ticks
+            continue
+        elif unpriced:
+            key, caption = "spend_unpriced", "缺少模型价格"
+        else:
+            key, caption = "spend_missing", "无本机金额"
+        yield source, tr(language, f"usage.{key}", caption), ticks
 
 
 def grok_root() -> Path:
