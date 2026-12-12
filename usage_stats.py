@@ -6,7 +6,7 @@ import queue
 import sqlite3
 import threading
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 
@@ -49,6 +49,8 @@ class UsageView:
     cursor_summary: tuple[int | None, int, int] = (None, 0, 0)
     estimate: tuple[int | None, tuple[str, ...]] = (None, ())
     source_estimates: dict[str, tuple[int | None, tuple[str, ...]]] = field(default_factory=dict)
+    # Grok Build is installed on this PC, even if it was not used today.
+    grok_seen: bool = False
 
 
 def summarize(rows: tuple[UsageRow, ...], earliest: int | None, scan: ScanResult, day_start: int,
@@ -131,6 +133,8 @@ class UsageStatsModule:
         cursor = cursor_spend.load_history(self.data_dir)
         view = summarize(self.ledger.rows(start), self.ledger.earliest_minute(), scan, day_start,
                          now=now, cursor_summary=cursor_spend.summarize_spend(cursor.days), estimate=estimate)
+        grok = self.ledger.grok_sessions
+        view = replace(view, grok_seen=grok is not None and grok.is_dir())
         return ModuleRefreshResult(ok=True, snapshot={"view": view})
 
     def request(self, day_start: int, *, estimate: bool = False) -> bool:

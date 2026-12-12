@@ -464,10 +464,16 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 <p>{esc("estimate_date", "价格表日期 {date}", date=price_date.isoformat())}</p>
 {missing_prices}{stale}
 </section>'''
+    # Grok Build, its former Cursor desktop source and the legacy Cursor CSV
+    # are optional; people who never used them see no Grok Build rows.
+    grok_present = bool(cost_days or desktop_turns or cursor_capture or cursor_spend
+                        or any(row.source == "grok_build" for row in rows))
+    overview = [item for item in spend_overview(language, terminal_cost, cursor_cost, source_estimates, estimate_today=False)
+                if grok_present or item[0] != "grok_build"]
     spend_rows = "".join(
         f'<tr><th scope="row">{SOURCE_NAMES[source]}</th><td>{html.escape(status)}</td>'
         f'<td class="cost-value">{_report_amount(ticks)}</td></tr>'
-        for source, status, ticks in spend_overview(language, terminal_cost, cursor_cost, source_estimates, estimate_today=False)
+        for source, status, ticks in overview
     )
     if cursor_entries:
         known_tokens = [tokens for _, _, _, tokens, _, _ in cursor_entries if tokens is not None]
@@ -524,6 +530,28 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
             ("projects", "项目排行", "project", "项目"),
         )
     )
+    grok_details = f'''<details id="grok-source-details">
+<summary>{esc("grok_details", "Grok Build 明细")}</summary>
+<dl class="spend-sources">
+<dt>{terminal_name}</dt><dd>{terminal_status}</dd>
+<dt>{html.escape(tr(language, "usage.grok_desktop", "桌面（原 Cursor）"))}</dt><dd>{html.escape(desktop_status)}</dd>
+<dt>{csv_name}</dt><dd>{cursor_status}</dd>
+</dl>
+{spend_note}
+{daily_details}
+</details>
+''' if grok_present else ""
+    spend_section = ""
+    if grok_present or estimate:
+        spend_section = f'''<section>
+<h2>{html.escape(tr(language, "usage.spend_details", "花费与来源"))}</h2>
+<table><thead><tr><th scope="col">{esc("source", "工具")}</th><th scope="col">{esc("spend_basis", "金额口径")}</th>
+<th scope="col">USD</th></tr></thead><tbody id="spend-overview">{spend_rows}</tbody></table>
+{cursor_receipt}
+{grok_details}</section>
+'''
+    recent = data["earliest"] and (date.fromisoformat(data["today"]) - date.fromisoformat(data["earliest"])).days < 7
+    week_selected, month_selected = (" selected", "") if recent else ("", " selected")
     title = esc("title", "Token 用量报表")
     partial = f'<p>{esc("scanning", "历史日志仍在扫描中。稍后重新打开报表可查看更新。")}</p>' if scanning else ""
     hidden = ' checked disabled' if hide_projects else ""
@@ -539,32 +567,16 @@ def write_report(path: Path, rows: tuple[UsageRow, ...], skin: Theme, language: 
 {_STYLE}</style>
 <main>
 <header>{_picture(icon)}<div><h1>{title}</h1><p>{esc("scope", "主数字为未命中输入、缓存写入和输出之和。缓存读取单独显示。")}</p></div></header>
-<section>
-<h2>{html.escape(tr(language, "usage.spend_details", "花费与来源"))}</h2>
-<table><thead><tr><th scope="col">{esc("source", "工具")}</th><th scope="col">{esc("spend_basis", "金额口径")}</th>
-<th scope="col">USD</th></tr></thead><tbody id="spend-overview">{spend_rows}</tbody></table>
-{cursor_receipt}
-<details id="grok-source-details">
-<summary>{esc("grok_details", "Grok Build 明细")}</summary>
-<dl class="spend-sources">
-<dt>{terminal_name}</dt><dd>{terminal_status}</dd>
-<dt>{html.escape(tr(language, "usage.grok_desktop", "桌面（原 Cursor）"))}</dt><dd>{html.escape(desktop_status)}</dd>
-<dt>{csv_name}</dt><dd>{cursor_status}</dd>
-</dl>
-{spend_note}
-{daily_details}
-</details>
-</section>
-{cursor_history}
-{estimate_report}
 <section aria-label="{esc("overview", "用量概览")}">
 <div class="totals">{summary}</div>
 <p>{esc("earliest", "最早可用日期 {date} · 日界线 {hour}:00", date=data["earliest"] or "—", hour=day_start)}</p>{partial}
 </section>
+{spend_section}{cursor_history}
+{estimate_report}
 <section><h2>{esc("trend", "每日趋势")}</h2>
 <fieldset>
-<label>{esc("range", "范围")} <select id="range"><option value="7">{esc("week", "近 7 天")}</option>
-<option value="30" selected>{esc("month", "近 30 天")}</option><option value="90">{esc("quarter", "近 90 天")}</option>
+<label>{esc("range", "范围")} <select id="range"><option value="7"{week_selected}>{esc("week", "近 7 天")}</option>
+<option value="30"{month_selected}>{esc("month", "近 30 天")}</option><option value="90">{esc("quarter", "近 90 天")}</option>
 <option value="all">{esc("all", "全部")}</option></select></label>
 <label><input id="by-source" type="checkbox">{esc("by_source", "按工具分色")}</label>
 <label><input id="show-cache" type="checkbox">{esc("show_cache", "显示缓存读取（右轴）")}</label>
