@@ -94,7 +94,7 @@ class UsageReportTests(unittest.TestCase):
         self.assertIn("2020-01-02", static_html)
         self.assertIn('id="cursor-cost-days"', static_html)
         self.assertNotIn('USD 0.0000246912', static_html)
-        for heading in ('Desktop (formerly Cursor)', 'Terminal', 'Legacy Cursor CSV'):
+        for heading in ('Desktop (formerly Cursor)', 'Terminal', 'Cursor CSV'):
             self.assertIn(f'<dt>{heading}</dt>', static_html)
         self.assertIn("Recorded turns 1 (tokens only)", static_html)
 
@@ -108,7 +108,7 @@ class UsageReportTests(unittest.TestCase):
         self.assertEqual(static.count('>USD 87.46</span>'), 1)
         self.assertIn('title="USD 87.464322528">USD 87.46', static)
         self.assertIn('title="USD 87.464322528">87.46', static)
-        self.assertIn('<dt>Legacy Cursor CSV</dt><dd>No file imported</dd>', static)
+        self.assertIn('<dt>Cursor CSV</dt><dd>No file imported · <a id="cursor-export-link"', static)
 
     def test_cursor_history_keeps_included_tokens_outside_local_usage(self):
         cursor = (("2026-12-11 11:36:00", "Included", "grok-bot-default", 159100, None, "Included"),

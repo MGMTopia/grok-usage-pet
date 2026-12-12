@@ -9,12 +9,11 @@ import re
 import sqlite3
 import sys
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path, PureWindowsPath
 
 from localization import tr
-from snapshot_store import write_text_atomic
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS local_turns (
@@ -30,6 +29,12 @@ CREATE TABLE IF NOT EXISTS grok_files (
 ) WITHOUT ROWID;
 """
 MAX_FILE_BYTES = 8 * 1024 * 1024
+
+
+# Days after the last imported CSV entry before the panel asks for a new export.
+CSV_STALE_DAYS = 7
+# Cursor dashboard page with the "Export CSV" button; opened in the browser.
+CURSOR_EXPORT_URL = "https://cursor.com/dashboard?tab=usage"
 
 
 def usage_group(source: str) -> str:
@@ -160,21 +165,30 @@ def terminal_note(language, last_minute: int | None, unrecorded: int, *, short: 
     if not unrecorded:
         return ""
     if last_minute is None:
-        return tr(language, "usage.grok_unrecorded", "{count} 个会话未写入用量", count=unrecorded)
+        return tr(language, "usage.grok_unrecorded", "{count} 个会话没有用量记录", count=unrecorded)
     when = datetime.fromtimestamp(last_minute * 60, UTC).astimezone()
     day = f"{when.month}-{when.day}" if short else when.date().isoformat()
-    return tr(language, "usage.grok_last_record", "最近记录 {day}，之后 {count} 个会话未写入用量",
+    return tr(language, "usage.grok_last_record", "最近记录 {day}，之后 {count} 个会话没有用量记录",
               day=day, count=unrecorded)
 
 
-def hook_note(language, capture: bool, stats: tuple[int, int, int | None]) -> str:
-    """Tell apart a hook that never runs from one that runs without token counts."""
-    calls, with_tokens, _last = stats
-    if not capture or with_tokens:
-        return ""
-    if not calls:
-        return tr(language, "usage.hook_never_ran", "Hook 尚未运行")
-    return tr(language, "usage.hook_no_tokens", "Hook 已运行 {count} 次，均未带 Token", count=calls)
+def csv_note(language, last_day: str | None, today: date, *, short: bool = False) -> tuple[str, bool]:
+    """Where the imported Cursor CSV stops, and whether it is due for a new export.
+
+    Grok Build and Grok Bot keep no per-turn tokens on this PC, so the CSV
+    exported from the Cursor dashboard is their only record.
+    """
+    if not last_day:
+        return tr(language, "usage.csv_missing", "未导入 · 到 Cursor 官网导出"), True
+    try:
+        last = date.fromisoformat(last_day[:10])
+    except ValueError:
+        return tr(language, "usage.csv_imported", "已导入"), False
+    shown = f"{last.month}-{last.day}" if short else last.isoformat()
+    age = (today - last).days
+    if age > CSV_STALE_DAYS:
+        return tr(language, "usage.csv_stale", "截至 {day}，已 {days} 天未更新", day=shown, days=age), True
+    return tr(language, "usage.csv_through", "截至 {day}", day=shown), False
 
 
 def scan_grok(db, root: Path, budget: int, cancelled) -> tuple[bool, int, bool]:
@@ -262,35 +276,10 @@ def record_cursor(database: Path, payload: dict, allowed) -> bool:
     return True
 
 
-HOOK_STATS = "cursor-hook.json"
-
-
-def hook_stats(directory: Path) -> tuple[int, int, int | None]:
-    """How often the desktop hook ran, how often it carried tokens, and when it last ran."""
-    try:
-        data = json.loads((directory / HOOK_STATS).read_text(encoding="utf-8"))
-        last = data.get("last_minute")
-        return int(data["calls"]), int(data["with_tokens"]), None if last is None else int(last)
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
-        return 0, 0, None
-
-
-def _note_hook_call(directory: Path, recorded: bool) -> None:
-    # Counts only: never the payload, so a prompt or file name is never stored.
-    calls, with_tokens, _last = hook_stats(directory)
-    data = {"calls": calls + 1, "with_tokens": with_tokens + int(recorded),
-            "last_minute": int(datetime.now(UTC).timestamp() // 60)}
-    try:
-        write_text_atomic(directory / HOOK_STATS, json.dumps(data))
-    except OSError:
-        pass
-
-
 def cursor_hook(database: Path, allowed) -> None:
     """Handle Cursor's redirected stdin even in windowed Windows builds."""
     if not allowed():
         return
-    recorded = False
     try:
         stream = sys.stdin.buffer if sys.stdin is not None else None
         if stream is None and os.name == "nt":
@@ -305,7 +294,6 @@ def cursor_hook(database: Path, allowed) -> None:
         if stream is not None:
             raw = stream.read(2 * 1024 * 1024 + 1)
             if len(raw) <= 2 * 1024 * 1024:
-                recorded = record_cursor(database, json.loads(raw), allowed)
+                record_cursor(database, json.loads(raw), allowed)
     except (OSError, ValueError, RecursionError, sqlite3.Error):
         pass
-    _note_hook_call(database.parent, recorded)

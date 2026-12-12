@@ -5,7 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -112,41 +112,17 @@ class GrokTerminalTests(Temp):
         self.assertEqual(local_usage_sources.grok_unrecorded_sessions(self.root / "missing"), 0)
         self.assertEqual(local_usage_sources.grok_unrecorded_sessions(None), 0)
 
-    def test_notes_name_the_last_record_and_the_hook_state(self):
+    def test_notes_name_the_last_record_and_csv_age(self):
         last = minute("2026-09-16T00:45:00+00:00")
         self.assertIn("2026-09-16", local_usage_sources.terminal_note("zh-CN", last, 3))
         self.assertIn("3", local_usage_sources.terminal_note("en", last, 3, short=True))
         self.assertEqual(local_usage_sources.terminal_note("en", last, 0), "")
-        self.assertEqual(local_usage_sources.hook_note("en", True, (0, 0, None)), "Hook has not run")
-        self.assertIn("5", local_usage_sources.hook_note("en", True, (5, 0, 1)))
-        self.assertEqual(local_usage_sources.hook_note("en", True, (5, 2, 1)), "")
-        self.assertEqual(local_usage_sources.hook_note("en", False, (0, 0, None)), "")
-
-
-class HookStatsTests(Temp):
-    def test_every_run_is_counted_without_storing_the_payload(self):
-        database = self.root / "token_ledger.sqlite"
-        payload = json.dumps({"hook_event_name": "stop", "conversation_id": "secret-conversation",
-                              "generation_id": "g1", "prompt": "private words"}).encode()
-
-        class Stdin:
-            buffer = None
-
-        for _ in range(2):
-            stdin = Stdin()
-            stdin.buffer = io.BytesIO(payload)
-            with patch.object(local_usage_sources.sys, "stdin", stdin):
-                local_usage_sources.cursor_hook(database, lambda: True)
-        calls, with_tokens, last = local_usage_sources.hook_stats(self.root)
-        self.assertEqual((calls, with_tokens), (2, 0))
-        self.assertIsNotNone(last)
-        saved = (self.root / local_usage_sources.HOOK_STATS).read_text(encoding="utf-8")
-        self.assertNotIn("secret", saved)
-        self.assertNotIn("private", saved)
-        local_usage_sources.cursor_hook(database, lambda: False)
-        self.assertEqual(local_usage_sources.hook_stats(self.root)[0], 2)
-        (self.root / local_usage_sources.HOOK_STATS).write_text("not json", encoding="utf-8")
-        self.assertEqual(local_usage_sources.hook_stats(self.root), (0, 0, None))
+        today = date(2026, 12, 20)
+        self.assertEqual(local_usage_sources.csv_note("en", None, today), ("not imported · export it on cursor.com", True))
+        self.assertEqual(local_usage_sources.csv_note("en", "2026-12-15", today), ("through 2026-12-15", False))
+        self.assertEqual(local_usage_sources.csv_note("en", "2026-12-11", today, short=True),
+                         ("through 12-11; 9 days old", True))
+        self.assertEqual(local_usage_sources.csv_note("zh-CN", "2026-12-13", today), ("截至 2026-12-13", False))
 
 
 class HookRefreshTests(Temp):
@@ -158,11 +134,9 @@ class HookRefreshTests(Temp):
             patcher = patch.object(pet, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        for name, command in (("cursor_hook_command", "C:\\new\\start_pet.bat"),
-                              ("cursor_usage_hook_command", "C:\\new\\GrokUsagePet.exe --cursor-usage-hook")):
-            patcher = patch.object(pet, name, return_value=command)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        patcher = patch.object(pet, "cursor_hook_command", return_value="C:\\new\\start_pet.bat")
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def write_stale(self):
         self.grok.parent.mkdir(parents=True)
@@ -174,7 +148,7 @@ class HookRefreshTests(Temp):
             "stop": [{"command": "D:\\old\\GrokUsagePet.exe --cursor-usage-hook", "timeout": 5,
                       "managedBy": cursor_hooks.USAGE_MARKER}]}}), encoding="utf-8")
 
-    def test_packaged_build_repoints_only_its_own_hooks(self):
+    def test_packaged_build_repoints_its_autostart_and_drops_its_usage_hook(self):
         self.write_stale()
         with patch.object(sys, "frozen", True, create=True):
             self.assertEqual(pet.refresh_managed_hooks(), ["grok", "cursor", "cursor-usage"])
@@ -183,7 +157,7 @@ class HookRefreshTests(Temp):
         self.assertEqual(pet._managed_hook_commands(grok), ["C:\\new\\start_pet.bat"])
         hooks = json.loads(self.cursor.read_text(encoding="utf-8"))["hooks"]
         self.assertEqual([entry["command"] for entry in hooks["sessionStart"]], ["other-tool.exe", "C:\\new\\start_pet.bat"])
-        self.assertEqual([entry["command"] for entry in hooks["stop"]], ["C:\\new\\GrokUsagePet.exe --cursor-usage-hook"])
+        self.assertNotIn("stop", hooks)
 
     def test_source_runs_and_foreign_hooks_are_left_alone(self):
         self.write_stale()
@@ -219,13 +193,18 @@ class ReportTests(Temp):
         static, _data = self.report(rows[2:], cursor_entries=entries, cursor_spend=(("2026-12-11", (0, 0, 1)),))
         self.assertIn('id="cursor-reimport-split"', static)
 
-    def test_terminal_and_desktop_rows_explain_missing_usage(self):
+    def test_terminal_note_and_csv_export_guide(self):
         now = int(datetime.now(UTC).timestamp() // 60)
         rows = (UsageRow(now - 90 * 1440, "grok_build", "grok-4", "cli", 10, 0, 0, 1, 0, 1, 10**9),)
-        static, _data = self.report(rows, cursor_capture=True, status={
-            "grok_last_minute": now - 90 * 1440, "grok_unrecorded": 4, "hook_stats": (6, 0, now)})
-        self.assertIn("4 later sessions wrote no usage", static)
-        self.assertIn("Hook ran 6 times without token counts", static)
+        static, _data = self.report(rows, status={"grok_last_minute": now - 90 * 1440, "grok_unrecorded": 4})
+        self.assertIn("4 later sessions have no usage records", static)
+        self.assertIn(f'href="{local_usage_sources.CURSOR_EXPORT_URL}"', static)
+        self.assertIn('id="cursor-export-guide"', static)
+        self.assertNotIn("Desktop (formerly Cursor)", static)
+        fresh = date.today().isoformat()
+        static, _data = self.report(rows, cursor_spend=((fresh, (0, 0, 1)),), status={"csv_last_day": fresh})
+        self.assertIn(f"through {fresh}", static)
+        self.assertNotIn('id="cursor-export-link" href', static.split('id="cursor-export-guide"')[0].split("Cursor CSV</dt>")[-1])
 
 
 if __name__ == "__main__":

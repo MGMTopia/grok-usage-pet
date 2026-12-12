@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from datetime import date, datetime
 
 import ui_kit
 import ui_tokens
 import usage_stats
-from local_usage_sources import format_cost, hook_note, spend_overview, terminal_note
+from local_usage_sources import CSV_STALE_DAYS, csv_note, format_cost, spend_overview, terminal_note
 from localization import tr
 
 PAD_X = 16
@@ -40,6 +41,8 @@ class Spend:
     lines: tuple[Line, ...]
     grok: tuple[Line, ...]
     csv_hint: str
+    # The CSV is missing or more than a week old: the hint uses the warning colour.
+    csv_due: bool = False
 
 
 def grok_present(view, *, capture: bool) -> bool:
@@ -70,31 +73,32 @@ def spend(view, *, today: bool, capture: bool, estimate: bool, language: str) ->
         for source, status, ticks in spend_overview(language, terminal, None, estimates, estimate_today=True)
         if grok or source != "grok_build"
     )
-    _ticks, csv_priced, csv_unpriced = view.cursor_summary
-    csv_hint = ""
-    if csv_priced or csv_unpriced:
-        csv_hint = (tr(language, "usage.grok_csv_ready", "旧 CSV 已导入") if csv_priced
-                    else tr(language, "usage.grok_csv_no_amount", "旧 CSV 无美元金额"))
+    csv_hint, csv_due = "", False
     details = ()
     if grok:
+        csv_due = True
+        if not view.csv_last_day:
+            csv_hint = tr(language, "usage.csv_hint_missing", "CSV 未导入")
+        else:
+            age = (datetime.now().date() - date.fromisoformat(view.csv_last_day)).days
+            csv_due = age > CSV_STALE_DAYS
+            csv_hint = (tr(language, "usage.csv_hint_stale", "CSV 已 {days} 天未更新", days=age) if csv_due
+                        else tr(language, "usage.csv_hint_fresh", "CSV 截至 {day}",
+                                day=view.csv_last_day[5:].lstrip("0").replace("-0", "-")))
         terminal_label = tr(language, "usage.grok_terminal", "终端") + " · " + (
             tr(language, "usage.grok_spend_partial", "{count} 轮无金额", count=missing) if missing
             else terminal_note(language, view.grok_last_minute, view.grok_unrecorded, short=True)
             or tr(language, "usage.grok_history_in_report", "在报表查看历史"))
+        # Grok Build desktop and Grok Bot keep no per-turn tokens on this PC;
+        # the Cursor CSV export is their record. Older desktop-hook rows still show.
+        csv_status, _stale = csv_note(language, view.csv_last_day, datetime.now().date(), short=True)
+        csv_label = tr(language, "usage.grok_csv", "Cursor CSV") + " · " + csv_status
+        details = (Line(terminal_label),)
         if desktop:
-            desktop_status = tr(language, "usage.grok_desktop_turns", "{count} 轮，仅 Token", count=desktop)
-        elif capture:
-            desktop_status = (hook_note(language, True, view.hook_stats)
-                              or tr(language, "usage.grok_desktop_wait_today", "今日暂无记录"))
-        else:
-            desktop_status = tr(language, "usage.grok_desktop_off", "采集未开启")
-        desktop_label = tr(language, "usage.grok_desktop", "桌面（原 Cursor）") + " · " + desktop_status
-        csv_label = (tr(language, "usage.grok_csv_in_report", "旧 Cursor CSV · 已导入 {total} 条",
-                        total=f"{csv_priced + csv_unpriced:,}")
-                     if csv_priced or csv_unpriced
-                     else tr(language, "usage.grok_csv_unimported", "旧 Cursor CSV · 尚未导入"))
-        details = (Line(terminal_label), Line(desktop_label), Line(csv_label))
-    return Spend(lines, details, csv_hint)
+            details += (Line(tr(language, "usage.grok_desktop", "桌面（原 Cursor）") + " · "
+                             + tr(language, "usage.grok_desktop_turns", "{count} 轮，仅 Token", count=desktop)),)
+        details += (Line(csv_label),)
+    return Spend(lines, details, csv_hint, csv_due)
 
 
 @dataclass(frozen=True)
@@ -222,7 +226,7 @@ def draw(canvas, skin, bounds, view, layout: Plan, *, spend_block: Spend | None,
                                fill=colors["text"], font=body)
         if spend_block.csv_hint:
             canvas.create_text(right, y + ui_tokens.CLICK_SIZE / 2, anchor="e", text=spend_block.csv_hint,
-                               fill=colors["text_muted"], font=skin.font("small"))
+                               fill=colors["warn" if spend_block.csv_due else "text_muted"], font=skin.font("small"))
         for index, line in enumerate(spend_block.lines):
             _line(canvas, colors, fonts, left, right, at["spend_lines"] + LINE_H * index, line)
 

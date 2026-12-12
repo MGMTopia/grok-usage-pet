@@ -83,8 +83,6 @@ def normalize_usage_settings(raw: object) -> dict:
         result["enabled"] = settings["enabled"]
     if settings.get("estimate_cost") is True:
         result["estimate_cost"] = True
-    if settings.get("cursor_capture") is True:
-        result["cursor_capture"] = True
     budget = normalize_budget(settings.get("budget"))
     if budget:
         result["budget"] = budget

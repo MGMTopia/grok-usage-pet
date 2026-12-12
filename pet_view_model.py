@@ -236,6 +236,17 @@ def visible_quota_rows(keys, enabled: dict, snap: dict | None) -> tuple[str, ...
     return tuple(shown)
 
 
+def _bot_cache_note(bot: dict, english: bool) -> list[str]:
+    """Name the Grok Bot app's own cached reading when the dashboard call failed."""
+    if bot.get("source") != "grok_bot_app":
+        return []
+    try:
+        when = datetime.fromisoformat(str(bot.get("read_at"))).astimezone().strftime("%m-%d %H:%M")
+    except ValueError:
+        return []
+    return [f"Read from the Grok Bot app at {when}" if english else f"来自 Grok Bot 本机读数 {when}"]
+
+
 def build_pools(snap: dict | None, *, language: str = "zh-CN", cached: bool = False) -> dict:
     english = str(language).lower().startswith("en")
     meta = POOL_META if not english else {
@@ -266,7 +277,7 @@ def build_pools(snap: dict | None, *, language: str = "zh-CN", cached: bool = Fa
             "period": meta["bot"]["period"],
             "remaining": (cursor.get("grok_bot") or {}).get("remaining_percent"),
             "reset": (cursor.get("grok_bot") or {}).get("resets_at"),
-            "extra": [meta["bot"]["cover"]],
+            "extra": [meta["bot"]["cover"], *_bot_cache_note(cursor.get("grok_bot") or {}, english)],
         },
         "cm": {
             "title": meta["cm"]["title"],

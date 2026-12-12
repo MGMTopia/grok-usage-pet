@@ -67,7 +67,7 @@ class UsageStatsTests(unittest.TestCase):
             self.assertTrue(result.ok)
             self.assertEqual(result.snapshot, {"cursor_summary": (None, 0, 1), "cursor_token_rows": 0, "report": report})
             generated = report.read_text(encoding="utf-8")
-            self.assertIn('id="cursor-import-summary">Legacy Cursor CSV · 1 rows', generated)
+            self.assertIn('id="cursor-import-summary">Cursor CSV · 1 rows', generated)
             self.assertIn("No USD amounts", generated)
 
     def test_settings_preserve_explicit_disable_and_old_layout(self):

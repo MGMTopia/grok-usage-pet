@@ -751,6 +751,59 @@ def _used_percent(value: object) -> float | None:
     return number if number is not None and math.isfinite(number) and number >= 0 else None
 
 
+GROK_BOT_CACHE_SUFFIX = ".weekly-usage.cache"
+GROK_BOT_CACHE_MAX_AGE = timedelta(hours=24)
+GROK_BOT_CACHE_MAX_BYTES = 64 * 1024
+
+
+def _grok_bot_cache_dir() -> Path:
+    roaming = os.environ.get("APPDATA")
+    base = Path(roaming) if roaming else Path.home() / "AppData" / "Roaming"
+    return base / "Grok Bot" / "sand-client-persistence"
+
+
+def read_grok_bot_cache(now: datetime | None = None) -> dict | None:
+    """Grok Bot's own cached weekly-usage reading, for when the dashboard call fails.
+
+    The desktop app keeps each slice in a file whose name is the base32 slice
+    key. Only files named ``…weekly-usage.cache`` are opened, so transcripts
+    and other slices are never read.
+    """
+    now = now or datetime.now(timezone.utc)
+    best = None
+    try:
+        names = os.listdir(_grok_bot_cache_dir())
+    except OSError:
+        return None
+    for name in names:
+        stem = name[:-5] if name.endswith(".blob") else name
+        try:
+            key = base64.b32decode(stem.upper() + "=" * (-len(stem) % 8)).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if not key.endswith(GROK_BOT_CACHE_SUFFIX):
+            continue
+        path = _grok_bot_cache_dir() / name
+        try:
+            if path.is_symlink() or path.stat().st_size > GROK_BOT_CACHE_MAX_BYTES:
+                continue
+            reading = json.loads(path.read_text(encoding="utf-8"))["value"]["reading"]
+            used = _used_percent(reading["usage"]["percentUsed"])
+            read_at = datetime.fromtimestamp(float(reading["readAtMs"]) / 1000, timezone.utc)
+            reset_ms = reading["usage"].get("nextResetMs")
+            reset = (datetime.fromtimestamp(float(reset_ms) / 1000, timezone.utc).isoformat()
+                     if isinstance(reset_ms, (int, float)) and not isinstance(reset_ms, bool) else None)
+        except (OSError, ValueError, TypeError, KeyError, OverflowError):
+            continue
+        if used is None or not timedelta(minutes=-5) <= now - read_at <= GROK_BOT_CACHE_MAX_AGE:
+            continue
+        if best is None or read_at > best["read_at"]:
+            best = {"used_percent": min(used, 100.0), "resets_at": reset, "read_at": read_at}
+    if best is not None:
+        best["read_at"] = best["read_at"].isoformat()
+    return best
+
+
 def fetch_cursor() -> dict | None:
     try:
         creds = load_cursor_token()
@@ -792,6 +845,13 @@ def fetch_cursor() -> dict | None:
 
     used = _used_percent(bot.get("usagePercent"))
     reset = bot.get("nextResetTimestampUtc") if bot else None
+    bot_cache = None
+    if used is None:
+        # Offline fallback: the Grok Bot app's own last reading on this PC.
+        bot_cache = read_grok_bot_cache()
+        if bot_cache is not None:
+            used, reset = bot_cache["used_percent"], bot_cache["resets_at"]
+            errors.pop("grok_bot", None)
     plan_usage = period.get("planUsage") or {}
     limit_cents = plan_usage.get("limit")
     included_cents = plan_usage.get("includedSpend")
@@ -816,6 +876,7 @@ def fetch_cursor() -> dict | None:
             "used_percent": used,
             "remaining_percent": bot_remaining,
             "resets_at": reset,
+            **({"source": "grok_bot_app", "read_at": bot_cache["read_at"]} if bot_cache else {}),
         },
         "cursor_monthly": {
             "billing_cycle_end": ms_to_iso(period.get("billingCycleEnd")),

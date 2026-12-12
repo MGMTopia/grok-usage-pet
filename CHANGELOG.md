@@ -4,9 +4,11 @@
 
 - An imported Cursor usage CSV now counts toward the daily trend, model ranking and source share: grok-bot models as Grok Bot, which has its own quota on the same plan, and the rest as Grok Build. It keeps the export's uncached input, cache write, cache read and output columns, so the main figure still leaves out cache reads. Desktop hook rows for the period the CSV covers are dropped, so nothing is counted twice. Import the original CSV again once: earlier imports kept only totals.
 - Grok Build and Grok Bot are left out of API estimates; they have recorded amounts or are included in a plan.
-- When newer Grok Build sessions write no per-turn usage, the panel and report give the date of the last record and how many later sessions had none, instead of only "no records".
-- The desktop hook counts its runs and how many carried token counts (counts only, never the payload), so the panel and report can say whether it never ran or ran without tokens.
-- Packaged builds repoint hooks they installed in Grok and Cursor when the program moves or an older copy wrote them. Other tools' hooks are untouched.
+- When recent Grok Build terminal sessions have no usage records, the panel and report give the date of the last record and how many later sessions had none, instead of only "no records".
+- Grok Build's desktop app (formerly Cursor) and Grok Bot keep no per-turn tokens on this PC, and Cursor's stop hook carries none. The Cursor usage hook is no longer installed, and packaged builds remove it at startup. Settings now open the Cursor usage export page and import the CSV instead.
+- The panel shows how recent the imported CSV is beside **Today's spend**, in the warning colour when it is missing or more than 7 days old. The report links to the export page.
+- When the dashboard call for the Grok Bot allowance fails, the quota row uses the Grok Bot app's own cached reading from the last 24 hours and says so. Only that one cache file is opened.
+- Packaged builds repoint the autostart hooks they installed in Grok and Cursor when the program moves or an older copy wrote them. Other tools' hooks are untouched.
 
 ## 0.6.2 — 2026-12-12
 

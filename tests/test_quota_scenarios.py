@@ -16,6 +16,10 @@ from pathlib import Path
 from unittest import mock
 
 import fetch_usage as fu
+
+# Keep the matrix off the Grok Bot app's cached reading on this machine.
+_NO_GROK_BOT_CACHE = mock.patch.object(fu, "_grok_bot_cache_dir", return_value=Path(tempfile.gettempdir()) / "no-grok-bot-cache")
+_NO_GROK_BOT_CACHE.start()
 from pet_view_model import build_pools
 
 
