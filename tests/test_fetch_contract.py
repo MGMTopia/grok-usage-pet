@@ -902,6 +902,9 @@ class GrokBotCacheTests(unittest.TestCase):
         self.assertEqual(fu.read_grok_bot_cache(self.now)["used_percent"], 40)
 
     def test_dashboard_failure_falls_back_and_says_so(self) -> None:
+        # fetch_cursor() checks the cache age against the real clock, so this
+        # reading must be fresh now, not relative to the fixed setUp date.
+        self.now = fu.datetime.now(fu.timezone.utc)
         self.write("sand.client.slice.account.a.weekly-usage.cache", self.reading(25, read_hours_ago=0))
 
         def cursor_rpc(_token, name):

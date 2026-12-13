@@ -355,6 +355,34 @@ class SourceSmokeTests(unittest.TestCase):
             self.assertTrue(watch_apps.want_launch({"grok.exe"}))
             self.assertFalse(watch_apps.want_launch({"cursor.exe"}))
 
+    @unittest.skipUnless(os.name == "nt", "Toolhelp snapshot is Windows-only")
+    def test_watcher_lists_processes_without_spawning_tasklist(self) -> None:
+        with mock.patch.object(watch_apps.subprocess, "check_output", side_effect=AssertionError("spawned")):
+            procs = watch_apps.running_procs()
+        self.assertIn(os.getpid(), set().union(*procs.values()))
+        self.assertTrue(all(name == name.lower() for name in procs))
+
+    def test_watcher_skips_the_process_list_while_the_pet_runs(self) -> None:
+        with (
+            mock.patch.object(watch_apps, "pet_running", return_value=True),
+            mock.patch.object(watch_apps, "running_procs", side_effect=AssertionError("listed")),
+            mock.patch.object(pet, "launch_detached") as launch,
+        ):
+            self.assertFalse(watch_apps.watch_once())
+        launch.assert_not_called()
+
+    def test_watcher_launches_only_when_the_pet_is_down_and_allowed(self) -> None:
+        for allowed in (True, False):
+            with (
+                self.subTest(allowed=allowed),
+                mock.patch.object(watch_apps, "pet_running", return_value=False),
+                mock.patch.object(watch_apps, "running_procs", return_value={"grok.exe": {10}}),
+                mock.patch.object(watch_apps, "allow_autostart", return_value=allowed),
+                mock.patch.object(pet, "launch_detached") as launch,
+            ):
+                self.assertEqual(watch_apps.watch_once(), allowed)
+                self.assertEqual(launch.called, allowed)
+
     def test_manual_close_blocks_autostart_until_app_restarts(self) -> None:
         dismiss = {"dismissed": True, "grok_pids": [10], "cursor_pids": [20]}
         with (

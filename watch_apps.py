@@ -7,6 +7,8 @@ window titles, or account files.
 
 from __future__ import annotations
 
+import ctypes
+import functools
 import json
 import os
 import subprocess
@@ -27,15 +29,91 @@ CURSOR_MAIN_PROCS = {"cursor.exe"}
 CHATGPT_MAIN_PROCS = CHATGPT_PROCS
 CLAUDE_MAIN_PROCS = CLAUDE_PROCS
 DISMISS_NAME = "dismissed.json"
+POLL_SECONDS = 2
+TH32CS_SNAPPROCESS = 0x00000002
+INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
 
 def dismiss_file() -> Path:
     return pet.DATA_DIR / DISMISS_NAME
 
 
+@functools.lru_cache(maxsize=1)
+def _toolhelp_api():
+    """The Toolhelp functions and entry type, or None where they are missing."""
+    try:
+        from ctypes import wintypes
+
+        class PROCESSENTRY32W(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", wintypes.DWORD),
+                ("cntUsage", wintypes.DWORD),
+                ("th32ProcessID", wintypes.DWORD),
+                ("th32DefaultHeapID", ctypes.c_size_t),
+                ("th32ModuleID", wintypes.DWORD),
+                ("cntThreads", wintypes.DWORD),
+                ("th32ParentProcessID", wintypes.DWORD),
+                ("pcPriClassBase", wintypes.LONG),
+                ("dwFlags", wintypes.DWORD),
+                ("szExeFile", wintypes.WCHAR * 260),
+            ]
+
+        # A private handle so these argtypes never leak into other ctypes users.
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = kernel32.CreateToolhelp32Snapshot
+        create.argtypes = (wintypes.DWORD, wintypes.DWORD)
+        create.restype = wintypes.HANDLE
+        entry_ptr = ctypes.POINTER(PROCESSENTRY32W)
+        first = kernel32.Process32FirstW
+        first.argtypes = (wintypes.HANDLE, entry_ptr)
+        first.restype = wintypes.BOOL
+        following = kernel32.Process32NextW
+        following.argtypes = (wintypes.HANDLE, entry_ptr)
+        following.restype = wintypes.BOOL
+        close = kernel32.CloseHandle
+        close.argtypes = (wintypes.HANDLE,)
+        close.restype = wintypes.BOOL
+    except (AttributeError, ImportError, OSError, ValueError):
+        return None
+    return PROCESSENTRY32W, create, first, following, close
+
+
+def _windows_process_snapshot() -> dict[str, set[int]] | None:
+    """Process names and pids from one Toolhelp snapshot, or None if it fails.
+
+    A snapshot takes a few milliseconds, where ``tasklist`` starts a new
+    process and can spend over a second of CPU on a busy machine.
+    """
+    api = _toolhelp_api()
+    if api is None:
+        return None
+    entry_type, create, first, following, close = api
+    snapshot = create(TH32CS_SNAPPROCESS, 0)
+    if not snapshot or snapshot == INVALID_HANDLE_VALUE:
+        return None
+    procs: dict[str, set[int]] = {}
+    try:
+        entry = entry_type()
+        entry.dwSize = ctypes.sizeof(entry_type)
+        ok = first(snapshot, ctypes.byref(entry))
+        if not ok:
+            return None
+        while ok:
+            name = entry.szExeFile.lower()
+            if name:
+                procs.setdefault(name, set()).add(int(entry.th32ProcessID))
+            ok = following(snapshot, ctypes.byref(entry))
+    finally:
+        close(snapshot)
+    return procs
+
+
 def running_procs() -> dict[str, set[int]]:
     procs: dict[str, set[int]] = {}
     if os.name == "nt":
+        snapshot = _windows_process_snapshot()
+        if snapshot is not None:
+            return snapshot
         try:
             out = subprocess.check_output(
                 ["tasklist", "/FO", "CSV", "/NH"],
@@ -183,26 +261,40 @@ def allow_autostart(
     return False
 
 
+def pet_running() -> bool:
+    try:
+        pid = int(pet.LOCK_FILE.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        pid = 0
+    return pet.pid_running(pid)
+
+
+def watch_once() -> bool:
+    """One watcher pass. Returns True when it asked for the pet to start."""
+    # The pet is already up most of the time, and its lock file is far
+    # cheaper to check than the process list, so look there first.
+    if pet_running():
+        return False
+    procs = running_procs()
+    if not allow_autostart(procs):
+        return False
+    pet.launch_detached()
+    return True
+
+
 def main() -> None:
     log = pet.DATA_DIR / "watch.log"
     pet.DATA_DIR.mkdir(parents=True, exist_ok=True)
     while True:
         try:
-            procs = running_procs()
-            if want_launch(running_names(procs)):
-                try:
-                    pid = int(pet.LOCK_FILE.read_text(encoding="utf-8").strip())
-                except Exception:
-                    pid = 0
-                if not pet.pid_running(pid) and allow_autostart(procs):
-                    pet.launch_detached()
+            watch_once()
         except Exception as exc:
             try:
                 with log.open("a", encoding="utf-8") as fh:
                     fh.write(pet.fu.redact_sensitive_text(exc) + "\n")
             except OSError:
                 pass
-        time.sleep(2)
+        time.sleep(POLL_SECONDS)
 
 
 if __name__ == "__main__":
