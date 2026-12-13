@@ -93,6 +93,11 @@ _ALPHA_HARD_LUT = bytes(255 if value >= 96 else 0 for value in range(256))
 _ALPHA_SOFT_LUT = bytes(0 if value < 16 else value for value in range(256))
 REFRESH_MS = 60_000
 TICK_MS = 40
+# Between explicit draw() calls, the animation tick repaints the panel only
+# when what it shows has changed, and at least this often as a safety net.
+OVERLAY_MAX_AGE_S = 1.0
+SPRITE_TAG = "pet-sprite"
+OVERLAY_TAG = "pet-overlay"
 USAGE_ACTIONS = ("usage:report", "usage:budget_mute", "usage:grok_details")
 MAX_ANIM_ELAPSED_MS = 250
 LOOK_SECTORS = 16
@@ -4612,7 +4617,7 @@ class UsagePet:
                 pulses = getattr(self, "_alarm_pulses", 0)
                 if self._oneshot is None and pulses < (1 if "alarm" in self._anims else 4):
                     self._play_alarm_pulse()
-        self.draw()
+        self._draw_frame()
         self.root.after(TICK_MS, self.animate)
         host = getattr(self, "_modules", None)
         interval = host.refresh_ms(self.enabled) if host is not None else (
@@ -4622,29 +4627,87 @@ class UsagePet:
             self.refresh_now()
 
     def draw(self) -> None:
+        """Repaint everything: the sprite and the panels drawn over it."""
+        self._draw_sprite()
+        self._draw_overlay()
+
+    def _draw_frame(self) -> None:
+        """Animation-tick repaint: the sprite, and the overlay only if it changed."""
+        self._draw_sprite()
+        drawn_at = getattr(self, "_overlay_drawn_at", None)
+        if (
+            drawn_at is None
+            or time.monotonic() - drawn_at >= OVERLAY_MAX_AGE_S
+            or getattr(self, "_overlay_live", True)
+            or self._overlay_key() != getattr(self, "_overlay_drawn_key", None)
+        ):
+            self._draw_overlay()
+
+    def _draw_sprite(self) -> None:
         c = self.canvas
-        c.delete("all")
         sprite_y = self._sprite_y
         cx = self._win_w // 2
         photo = self._current_photo()
+        item = getattr(self, "_sprite_item", None)
         if photo is not None:
             h = photo.height()
             w = photo.width()
-            c.create_image(cx, sprite_y + h // 2, image=photo)
+            center = (cx, sprite_y + h // 2)
+            if item is not None and c.type(item) == "image":
+                if getattr(self, "_sprite_center", None) != center:
+                    c.coords(item, *center)
+                if getattr(self, "_sprite_photo", None) is not photo:
+                    c.itemconfigure(item, image=photo)
+            else:
+                c.delete(SPRITE_TAG)
+                item = c.create_image(*center, image=photo, tags=(SPRITE_TAG,))
+                c.tag_lower(item)
+            self._sprite_item, self._sprite_photo, self._sprite_center = item, photo, center
             self._sprite_box = (cx - w // 2, sprite_y, cx + w // 2, sprite_y + h)
-        else:
-            c.create_oval(
-                cx - 48,
-                sprite_y + 20,
-                cx + 48,
-                sprite_y + 120,
-                fill="#f7f7f7",
-                outline="#222",
-                width=2,
-            )
-            c.create_text(cx, sprite_y + 70, text=":)", font=("Segoe UI", 18, "bold"))
-            self._sprite_box = (cx - 48, sprite_y + 20, cx + 48, sprite_y + 120)
+            return
+        c.delete(SPRITE_TAG)
+        self._sprite_item = self._sprite_photo = self._sprite_center = None
+        c.create_oval(
+            cx - 48,
+            sprite_y + 20,
+            cx + 48,
+            sprite_y + 120,
+            fill="#f7f7f7",
+            outline="#222",
+            width=2,
+            tags=(SPRITE_TAG,),
+        )
+        c.create_text(cx, sprite_y + 70, text=":)", font=("Segoe UI", 18, "bold"), tags=(SPRITE_TAG,))
+        c.tag_lower(SPRITE_TAG)
+        self._sprite_box = (cx - 48, sprite_y + 20, cx + 48, sprite_y + 120)
 
+    def _overlay_key(self) -> tuple:
+        """Everything the overlay shows that can change between draw() calls.
+
+        Objects are kept by reference: an unchanged snapshot compares by
+        identity, so the check stays cheap on every tick.
+        """
+        visible = self.bars_visible()
+        panel = self.active_panel() if visible else None
+        notice = getattr(self, "_usage_budget_notice", None)
+        # A hover tooltip follows the pointer within its target.
+        tip_at = self._mouse if visible and not self._keyboard_tip and self._is_tooltip_target(self._hover) else None
+        return (
+            visible, panel, self._win_w, self._win_h, self._sprite_y, self.skin_id, self.language,
+            self.snap, self.error, getattr(self, "_quota_cached", False),
+            self._hover, getattr(self, "_press_hit", None), self._panel_focus, self._keyboard_tip,
+            bool(self._drag), notice, bool(notice) and time.monotonic() >= notice[0],
+            self._usage_view, self._usage_error, self._usage_report_due, self._usage_report_options is not None,
+            getattr(self, "_grok_details_open", False), getattr(self, "_grok_details_compact", False),
+            int(time.time()) if panel == "clock" else None, tip_at,
+        )
+
+    def _draw_overlay(self) -> None:
+        c = self.canvas
+        c.delete(OVERLAY_TAG)
+        # Set by drawing that moves on every tick (loading bars, a running or
+        # ringing timer), so the next tick repaints the overlay again.
+        self._overlay_live = False
         self._panel_hits = []
         if self.bars_visible():
             self._draw_bubble()
@@ -4652,6 +4715,11 @@ class UsagePet:
             self._draw_usage_budget_notice()
         if self.bars_visible() and (self._keyboard_tip or self._is_tooltip_target(self._hover)):
             self._draw_reset_tip()
+        # Panel modules draw without tags; claim everything but the sprite.
+        c.addtag_all(OVERLAY_TAG)
+        c.dtag(SPRITE_TAG, OVERLAY_TAG)
+        self._overlay_drawn_key = self._overlay_key()
+        self._overlay_drawn_at = time.monotonic()
 
     def _pools(self) -> dict:
         return build_pools(self.snap, language=self.language, cached=getattr(self, "_quota_cached", False))
@@ -4768,6 +4836,8 @@ class UsagePet:
         content_top = self._draw_panel_tabs(c, x0, x1, y0, ui) if tabs else y0
         if panel == "clock":
             view = clock_module.clock_panel_view(self.clock_enabled, self.clock_state, now=time.time(), language=self.language)
+            if view["show_timer"] and (view["timer_running"] or view["timer_ringing"]):
+                self._overlay_live = True
             self._panel_hits.extend(clock_panel.draw(
                 c, self._usage_theme(ui), (x0, x1, content_top), ui, view, tick=self._tick, language=self.language,
                 hover=self._hover, pressed=getattr(self, "_press_hit", None), focus=self._panel_focus,
@@ -4938,6 +5008,7 @@ class UsagePet:
             sweep = int((w - 22) * (0.35 + 0.2 * math.sin(self._tick / 8.0)))
             offset = int((w - 22 - sweep) * (0.5 + 0.5 * math.sin(self._tick / 11.0)))
             loading = offset, max(8, sweep), shade, spinner, (-self._tick * 16) % 360
+            self._overlay_live = True
         ui_kit.meter_bar(self.canvas, (x, y, w, h), track=ui["bar_track"],
                          fills=((pct, remaining_bar_fill(pct, ui, tone=tone)) for pct, tone in fills),
                          rounded=ui.get("bar_style") != "square", round_rect=canvas_round_rect, loading=loading)
