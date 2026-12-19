@@ -23,10 +23,22 @@ class MotionParityTests(unittest.TestCase):
         self.assertEqual(len(fallback["_settle_left"]), 2)
         self.assertEqual(len(frames["_turns"]), 16)
         self.assertEqual(len(frames["_settle_left"]), 6)
+        # Foot height alone cannot catch a shear through the knees. Compare the
+        # entire visible lower silhouette including the shoes, ignoring RGB at zero alpha.
+        def legs(cell):
+            return cell.crop((0, 147, 192, 208)).convert("RGBa").tobytes()
+
+        neutral = legs(frames["idle"][0])
+        for cell in frames["_settle_left"] + frames["settle"]:
+            self.assertTrue(legs(cell) == neutral, "hem movement changed a planted leg")
         for i, row in enumerate(frames["_turns"]):
             self.assertEqual(len(row), 8)
             self.assertEqual(row[0].tobytes(), frames["idle"][0].tobytes())
             self.assertIs(row[-1], frames["_looks"][i])
+            target = legs(row[-1])
+            sequence = [legs(cell) for cell in row]
+            self.assertTrue(all(stance in (neutral, target) for stance in sequence))
+            self.assertLessEqual(sum(a != b for a, b in zip(sequence, sequence[1:])), 1)
             for cell in row + frames["_settle_left"] + frames["settle"]:
                 l, t, r, b = cell.getbbox()
                 self.assertTrue(0 < l < r < 192 and 0 < t < b == 203)
