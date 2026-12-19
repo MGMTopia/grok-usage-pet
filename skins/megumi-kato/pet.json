@@ -34,9 +34,10 @@
     "columns": 8,
     "rows": 11
   },
+  "directionalTransitions": true,
   "extensionAnimations": {
-    "peek": { "frames": 8, "ms": 90, "frameMs": [120, 80, 120, 80, 80, 80, 120, 80] },
-    "settle": { "frames": 8, "ms": 80, "frameMs": [80, 80, 80, 80, 120, 80, 80, 80], "mirrorOn": "left" },
+    "peek": { "frames": 8, "ms": 50, "frameMs": [40, 40, 40, 40, 40, 40, 80, 40] },
+    "settle": { "frames": 8, "ms": 60, "frameMs": [40, 40, 40, 40, 80, 80, 80, 40], "mirrorOn": "left" },
     "alarm": { "frames": 6, "ms": 120 },
     "budget": { "frames": 5, "ms": 135 }
   },

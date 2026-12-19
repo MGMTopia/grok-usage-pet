@@ -78,6 +78,13 @@ per frame in milliseconds for each declared row. Windows packaging checks
 the sheet dimensions, timing and presence of artwork in every declared cell.
 If the extra sheet is absent or invalid, the app uses its standard animations.
 
+Megumi opts into `directionalTransitions`. Its optional `turns.webp` has six
+columns and seventeen rows. The first sixteen rows are the intermediate poses
+between a neutral stance and each gaze, in the standard clockwise order.
+Row seventeen supplies the first six poses when coming to rest facing left.
+The ordinary eight-frame peek and settle clips remain usable without this file.
+Rebuild with `node docs/art/motion-parity/build.cjs megumi-kato`.
+
 Older 初九 drafts (legacy / v3 / archive copies of v4) and experiments live
 in `skins-archive/` or `work/` and are not packed. Copy a finished skin into
 `skins/<id>/` only when it should ship.

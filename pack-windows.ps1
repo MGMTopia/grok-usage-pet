@@ -143,6 +143,7 @@ foreach ($skinId in $releaseSkins) {
     $skinFiles = $allowedSkinFiles
     $manifest = Get-Content -LiteralPath (Join-Path $skinDir "pet.json") -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($manifest.extensionAnimations) { $skinFiles += "motions.webp" }
+    if ($manifest.directionalTransitions -eq $true) { $skinFiles += "turns.webp" }
     Get-ChildItem -LiteralPath $skinDir -Force | Where-Object {
         $_.PSIsContainer -or ($skinFiles -notcontains $_.Name)
     } | Remove-Item -Recurse -Force

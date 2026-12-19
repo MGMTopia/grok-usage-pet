@@ -13,6 +13,18 @@ def validate(folder: Path) -> None:
     clips = spec.get("extensionAnimations", {})
     if not isinstance(clips, dict) or clips.keys() - set(OPTIONAL_ANIMATIONS):
         raise ValueError(f"{folder}: invalid extensionAnimations")
+    if spec.get("directionalTransitions") is True:
+        if any(clips.get(name, {}).get("frames") != 8 for name in ("peek", "settle")):
+            raise ValueError(f"{folder}: directional clips require eight frames")
+        w, h = spec["atlas"]["cellWidth"], spec["atlas"]["cellHeight"]
+        with Image.open(folder / "turns.webp", formats=["WEBP"]) as turns:
+            if turns.size != (6*w, 17*h) or "A" not in turns.getbands():
+                raise ValueError(f"{folder}: invalid directional sheet")
+            alpha = turns.getchannel("A")
+            for row in range(17):
+                for col in range(6):
+                    if not alpha.crop((col*w, row*h, (col+1)*w, (row+1)*h)).getbbox():
+                        raise ValueError(f"{folder}: empty directional frame {row}/{col}")
     if not clips:
         return
     atlas = spec["atlas"]

@@ -1,7 +1,7 @@
 """Parity, ground contact, and interaction checks for the bundled characters."""
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from PIL import Image
 
@@ -10,6 +10,54 @@ from skin_catalog import OPTIONAL_ANIMATIONS, RELEASE_SKIN_IDS
 
 
 class MotionParityTests(unittest.TestCase):
+    def test_megumi_turns_join_the_exact_standing_and_tracking_poses(self):
+        previous = pet.active_skin_id()
+        self.addCleanup(pet.activate_skin, previous)
+        pet.activate_skin("megumi-kato")
+        with patch.object(pet, "_to_photo", side_effect=lambda im: im):
+            frames = pet.load_atlas_frames()
+            with patch.object(pet.SKIN_CATALOG, "turns_path", return_value=None):
+                fallback = pet.load_atlas_frames()
+        self.assertNotIn("_turns", fallback)
+        self.assertEqual(len(fallback["peek"]), 8)
+        self.assertEqual(len(fallback["_settle_left"]), 2)
+        self.assertEqual(len(frames["_turns"]), 16)
+        self.assertEqual(len(frames["_settle_left"]), 6)
+        for i, row in enumerate(frames["_turns"]):
+            self.assertEqual(len(row), 8)
+            self.assertEqual(row[0].tobytes(), frames["idle"][0].tobytes())
+            self.assertIs(row[-1], frames["_looks"][i])
+            for cell in row + frames["_settle_left"] + frames["settle"]:
+                l, t, r, b = cell.getbbox()
+                self.assertTrue(0 < l < r < 192 and 0 < t < b == 203)
+
+    def test_opposite_glance_crosses_front_and_reverses_on_exit(self):
+        p = pet.UsagePet.__new__(pet.UsagePet)
+        turns = [[(i, j) for j in range(8)] for i in range(16)]
+        p._anims = {"peek": list(range(8)), "_turns": turns, "idle": [0]}
+        p._looks = [row[-1] for row in turns]
+        p._anim = "look"
+        p._look_frame = p._look_target = 4
+        p._look_index = lambda: 12
+        p._drag = p._oneshot = None
+        p.snap = {}
+        p.bars_visible = lambda: False
+        self.assertEqual(p._current_anim(), "peek")
+        self.assertTrue(p._reverse_oneshot)
+        p._anim = "peek"
+        p._frame = 3
+        self.assertEqual(p._current_anim(), "peek")
+        self.assertEqual(p._current_photo(), (4, 4))
+        p._frame = 5
+        self.assertEqual(p._current_anim(), "peek")
+        self.assertEqual(p._current_photo(), (12, 2))
+        self.assertFalse(p._reverse_oneshot)
+        p._frame = 4
+        p._look_index = lambda: None
+        self.assertEqual(p._current_anim(), "peek")
+        self.assertTrue(p._reverse_oneshot)
+        self.assertEqual(p._current_photo(), (12, 4))
+
     def test_all_skins_have_distinct_clips_and_gaze(self):
         for skin in RELEASE_SKIN_IDS:
             with self.subTest(skin=skin):
