@@ -13,6 +13,7 @@ import cursor_hooks
 import cursor_spend
 import local_usage_sources
 import pet
+import pet_runtime
 import ui_tokens
 from token_ledger import ScanResult, UsageRow
 from usage_pricing import estimate_by_source
@@ -131,16 +132,16 @@ class HookRefreshTests(Temp):
         self.grok = self.root / "grok" / "hooks" / "usage-pet.json"
         self.cursor = self.root / "cursor" / "hooks.json"
         for name, value in (("HOOK_FILE", self.grok), ("CURSOR_HOOK_FILE", self.cursor)):
-            patcher = patch.object(pet, name, value)
+            patcher = patch.object(pet_runtime, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        patcher = patch.object(pet, "cursor_hook_command", return_value="C:\\new\\start_pet.bat")
+        patcher = patch.object(pet_runtime, "cursor_hook_command", return_value="C:\\new\\start_pet.bat")
         patcher.start()
         self.addCleanup(patcher.stop)
 
     def write_stale(self):
         self.grok.parent.mkdir(parents=True)
-        self.grok.write_text(json.dumps(pet._grok_hook_payload("D:\\ai\\start_pet.bat")), encoding="utf-8")
+        self.grok.write_text(json.dumps(pet_runtime._grok_hook_payload("D:\\ai\\start_pet.bat")), encoding="utf-8")
         self.cursor.parent.mkdir(parents=True)
         self.cursor.write_text(json.dumps({"version": 1, "hooks": {
             "sessionStart": [{"command": "D:\\ai\\start_pet.bat", "timeout": 15, "managedBy": cursor_hooks.MARKER},

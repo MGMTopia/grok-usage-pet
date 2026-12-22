@@ -17,7 +17,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import pet  # noqa: E402
+import fetch_usage as fu  # noqa: E402
+import pet_runtime  # noqa: E402
 
 CREATE_NO_WINDOW = 0x08000000
 GROK_PROCS = {"grok.exe", "agent.exe"}
@@ -35,7 +36,7 @@ INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
 
 def dismiss_file() -> Path:
-    return pet.DATA_DIR / DISMISS_NAME
+    return pet_runtime.DATA_DIR / DISMISS_NAME
 
 
 @functools.lru_cache(maxsize=1)
@@ -171,13 +172,13 @@ def family_pids(procs: dict[str, set[int]], names: set[str]) -> set[int]:
 
 
 def want_launch(running: set[str]) -> bool:
-    if pet.grok_autostart_on() and running & GROK_PROCS:
+    if pet_runtime.grok_autostart_on() and running & GROK_PROCS:
         return True
-    if pet.cursor_autostart_on() and running & CURSOR_PROCS:
+    if pet_runtime.cursor_autostart_on() and running & CURSOR_PROCS:
         return True
-    if pet.chatgpt_autostart_on() and running & CHATGPT_PROCS:
+    if pet_runtime.chatgpt_autostart_on() and running & CHATGPT_PROCS:
         return True
-    if pet.claude_autostart_on() and running & CLAUDE_PROCS:
+    if pet_runtime.claude_autostart_on() and running & CLAUDE_PROCS:
         return True
     return False
 
@@ -194,7 +195,7 @@ def load_dismiss() -> dict | None:
 
 
 def save_dismiss(data: dict) -> None:
-    pet.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    pet_runtime.DATA_DIR.mkdir(parents=True, exist_ok=True)
     path = dismiss_file()
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -247,10 +248,10 @@ def allow_autostart(
     if not dismiss or not dismiss.get("dismissed"):
         return True
     families = (
-        (pet.grok_autostart_on, GROK_MAIN_PROCS, "grok_pids"),
-        (pet.cursor_autostart_on, CURSOR_MAIN_PROCS, "cursor_pids"),
-        (pet.chatgpt_autostart_on, CHATGPT_MAIN_PROCS, "chatgpt_pids"),
-        (pet.claude_autostart_on, CLAUDE_MAIN_PROCS, "claude_pids"),
+        (pet_runtime.grok_autostart_on, GROK_MAIN_PROCS, "grok_pids"),
+        (pet_runtime.cursor_autostart_on, CURSOR_MAIN_PROCS, "cursor_pids"),
+        (pet_runtime.chatgpt_autostart_on, CHATGPT_MAIN_PROCS, "chatgpt_pids"),
+        (pet_runtime.claude_autostart_on, CLAUDE_MAIN_PROCS, "claude_pids"),
     )
     for enabled, names, saved_key in families:
         if not enabled():
@@ -263,10 +264,10 @@ def allow_autostart(
 
 def pet_running() -> bool:
     try:
-        pid = int(pet.LOCK_FILE.read_text(encoding="utf-8").strip())
+        pid = int(pet_runtime.LOCK_FILE.read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
         pid = 0
-    return pet.pid_running(pid)
+    return pet_runtime.pid_running(pid)
 
 
 def watch_once() -> bool:
@@ -278,20 +279,20 @@ def watch_once() -> bool:
     procs = running_procs()
     if not allow_autostart(procs):
         return False
-    pet.launch_detached()
+    pet_runtime.launch_detached()
     return True
 
 
 def main() -> None:
-    log = pet.DATA_DIR / "watch.log"
-    pet.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    log = pet_runtime.DATA_DIR / "watch.log"
+    pet_runtime.DATA_DIR.mkdir(parents=True, exist_ok=True)
     while True:
         try:
             watch_once()
         except Exception as exc:
             try:
                 with log.open("a", encoding="utf-8") as fh:
-                    fh.write(pet.fu.redact_sensitive_text(exc) + "\n")
+                    fh.write(fu.redact_sensitive_text(exc) + "\n")
             except OSError:
                 pass
         time.sleep(POLL_SECONDS)

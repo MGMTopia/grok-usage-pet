@@ -38,6 +38,7 @@ import info_modules
 import quota_panel
 import clock_module
 import clock_panel
+import pet_runtime
 import settings_window
 import dialogs
 import context_menu
@@ -86,10 +87,7 @@ DEFAULT_SKIN_ID = "crt-crab"
 DEFAULT_THEME_PRESET = "soft"
 ASSETS = LEGACY_ASSETS
 SPRITE_EDGE_MODE = "matte-free"
-HOOK_FILE = fu.grok_home() / "hooks" / "usage-pet.json"
-CURSOR_HOOK_FILE = Path.home() / ".cursor" / "hooks.json"
 CURSOR_HOOK_MARKER = cursor_hooks.MARKER
-GROK_HOOK_MARKER = "grok-usage-pet"
 BG = "#1b1b1f"
 CHROMA = "#ff00ff"
 CHROMA_RGB = (255, 0, 255)
@@ -843,41 +841,13 @@ def canvas_round_rect(canvas: tk.Canvas, x1: float, y1: float, x2: float, y2: fl
     return canvas.create_polygon(points, smooth=True, splinesteps=20, **kwargs)
 
 
-def pid_running(pid: int) -> bool:
-    if pid <= 0:
-        return False
-    if os.name == "nt":
-        try:
-            import ctypes
-            from ctypes import wintypes
-
-            handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
-            if not handle:
-                return False
-            try:
-                buf = ctypes.create_unicode_buffer(260)
-                size = wintypes.DWORD(260)
-                ok = ctypes.windll.kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size))
-                name = buf.value.lower() if ok else ""
-            finally:
-                ctypes.windll.kernel32.CloseHandle(handle)
-            return "python" in name or "grokusagepet" in name
-        except Exception:
-            return False
-    try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
-        return False
-
-
 def claim_singleton() -> bool:
     if LOCK_FILE.exists():
         try:
             old = int(LOCK_FILE.read_text(encoding="utf-8").strip() or "0")
         except (OSError, ValueError):
             old = 0
-        if old and old != os.getpid() and pid_running(old):
+        if old and old != os.getpid() and pet_runtime.pid_running(old):
             RAISE_FILE.write_text("1", encoding="utf-8")
             return False
     LOCK_FILE.write_text(str(os.getpid()), encoding="utf-8")
@@ -885,17 +855,7 @@ def claim_singleton() -> bool:
 
 
 def load_state() -> dict:
-    raw: dict = {}
-    if STATE_FILE.exists():
-        try:
-            loaded = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            # ValueError also covers UnicodeDecodeError from a half-written or
-            # binary file; a broken settings file must never stop the pet starting.
-            loaded = {}
-        if isinstance(loaded, dict):
-            raw = loaded
-    return normalize_state(raw)
+    return pet_runtime.read_state(STATE_FILE)
 
 
 def save_state(data: dict) -> None:
@@ -1052,159 +1012,43 @@ def load_atlas_frames() -> dict[str, list]:
     return frames
 
 
-CREATE_NO_WINDOW = 0x08000000
-DETACHED_PROCESS = 0x00000008
-CREATE_NEW_PROCESS_GROUP = 0x00000200
-
-
-def spawn_kwargs() -> dict:
-    kwargs: dict = {
-        "stdin": subprocess.DEVNULL,
-        "stdout": subprocess.DEVNULL,
-        "stderr": subprocess.DEVNULL,
-        "close_fds": True,
-        "cwd": str(fu.install_dir()),
-    }
-    if os.name == "nt":
-        kwargs["creationflags"] = (
-            CREATE_NO_WINDOW
-            | DETACHED_PROCESS
-            | CREATE_NEW_PROCESS_GROUP
-            | 0x01000000  # CREATE_BREAKAWAY_FROM_JOB
-        )
-    else:
-        kwargs["start_new_session"] = True
-    return kwargs
-
-
-def gui_command() -> tuple[str, list[str]]:
-    if fu.is_frozen():
-        exe = str(Path(sys.executable).resolve())
-        return exe, [exe]
-    python = Path(sys.executable)
-    if os.name == "nt":
-        pythonw = python.with_name("pythonw.exe")
-        if pythonw.exists():
-            python = pythonw
-    script = str((fu.resource_dir() / "pet.py").resolve())
-    return str(python), [str(python), script]
-
-
-def hook_command() -> str:
-    _target, args = gui_command()
-    parts = args + ["--hook"]
-    if os.name == "nt":
-        return " ".join(f'"{part}"' for part in parts)
-    return " ".join(shlex.quote(part) for part in parts)
-
-
-def launch_task_name() -> str:
-    return "GrokUsagePetKawaiiLaunch" if fu.pack_id() == "kawaii" else "GrokUsagePetLaunch"
-
-
 def watch_task_name() -> str:
     return "GrokUsagePetKawaiiWatch" if fu.pack_id() == "kawaii" else "GrokUsagePetWatch"
 
 
-def launch_detached() -> None:
-    import watch_apps
-
-    procs = watch_apps.running_procs()
-    if not watch_apps.allow_autostart(procs):
-        return
-    watch_apps.clear_dismissed()
-    if os.name == "nt":
-        flags = CREATE_NO_WINDOW
-        ran = subprocess.run(
-            ["schtasks", "/Run", "/TN", launch_task_name()],
-            capture_output=True,
-            creationflags=flags,
-        )
-        if ran.returncode == 0:
-            return
-    _target, args = gui_command()
-    subprocess.Popen(args, **spawn_kwargs())
-
-
-def launcher_bat() -> Path | None:
-    if os.name != "nt":
-        return None
-    bat = fu.install_dir() / "start_pet.bat"
-    return bat if bat.exists() else None
-
-
 def install_hook() -> Path:
-    HOOK_FILE.parent.mkdir(parents=True, exist_ok=True)
-    command = str(launcher_bat().resolve()) if launcher_bat() else hook_command()
-    payload = _grok_hook_payload(command)
-    if HOOK_FILE.exists():
+    pet_runtime.HOOK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    command = str(pet_runtime.launcher_bat().resolve()) if pet_runtime.launcher_bat() else pet_runtime.hook_command()
+    payload = pet_runtime._grok_hook_payload(command)
+    if pet_runtime.HOOK_FILE.exists():
         try:
-            existing = json.loads(HOOK_FILE.read_text(encoding="utf-8"))
+            existing = json.loads(pet_runtime.HOOK_FILE.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise RuntimeError("Grok hook 配置无法读取，未作修改") from exc
-        if not _is_our_grok_hook_payload(existing, command):
+        if not pet_runtime._is_our_grok_hook_payload(existing, command):
             raise RuntimeError("Grok hook 路径已被其他配置使用，未作修改")
-    write_text_atomic(HOOK_FILE, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
-    return HOOK_FILE
-
-
-def _grok_hook_payload(command: str) -> dict:
-    return {
-        "managedBy": GROK_HOOK_MARKER,
-        "hooks": {
-            "SessionStart": [
-                {
-                    "hooks": [
-                        {
-                            "type": "command",
-                            "command": command,
-                            "timeout": 15,
-                        }
-                    ],
-                }
-            ]
-        }
-    }
-
-
-def _is_our_grok_hook_payload(payload: object, command: str | None = None) -> bool:
-    if not isinstance(payload, dict):
-        return False
-    if command is None:
-        command = str(launcher_bat().resolve()) if launcher_bat() else hook_command()
-    expected = _grok_hook_payload(command)
-    if payload == expected:
-        return True
-    legacy = dict(expected)
-    legacy.pop("managedBy", None)
-    return payload == legacy
+    write_text_atomic(pet_runtime.HOOK_FILE, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    return pet_runtime.HOOK_FILE
 
 
 def uninstall_hook() -> None:
-    if not HOOK_FILE.exists():
+    if not pet_runtime.HOOK_FILE.exists():
         return
     try:
-        payload = json.loads(HOOK_FILE.read_text(encoding="utf-8"))
+        payload = json.loads(pet_runtime.HOOK_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise RuntimeError("Grok hook 配置无法读取，未作修改") from exc
-    if not _is_our_grok_hook_payload(payload):
+    if not pet_runtime._is_our_grok_hook_payload(payload):
         raise RuntimeError("Grok hook 不属于本程序，未作修改")
-    HOOK_FILE.unlink()
-
-
-def cursor_hook_command() -> str:
-    bat = launcher_bat()
-    if bat is not None:
-        return str(bat.resolve())
-    return hook_command()
+    pet_runtime.HOOK_FILE.unlink()
 
 
 def _is_our_cursor_hook(entry: object) -> bool:
-    return cursor_hooks.is_managed_entry(entry, cursor_hook_command())
+    return cursor_hooks.is_managed_entry(entry, pet_runtime.cursor_hook_command())
 
 
 def install_cursor_hook() -> Path:
-    return cursor_hooks.install(CURSOR_HOOK_FILE, cursor_hook_command())
+    return cursor_hooks.install(pet_runtime.CURSOR_HOOK_FILE, pet_runtime.cursor_hook_command())
 
 
 def sync_watcher() -> None:
@@ -1216,7 +1060,7 @@ def sync_watcher() -> None:
     action = "Enable" if any_autostart_on() else "Disable"
     kwargs = {}
     if os.name == "nt":
-        kwargs["creationflags"] = CREATE_NO_WINDOW
+        kwargs["creationflags"] = pet_runtime.CREATE_NO_WINDOW
     subprocess.run(
         [
             "powershell",
@@ -1234,21 +1078,15 @@ def sync_watcher() -> None:
 
 
 def grok_autostart_on() -> bool:
-    if not HOOK_FILE.exists():
-        return False
-    try:
-        return _is_our_grok_hook_payload(json.loads(HOOK_FILE.read_text(encoding="utf-8")))
-    except (OSError, ValueError):
-        return False
+    return pet_runtime.grok_autostart_on()
 
 
 def cursor_autostart_on() -> bool:
-    return cursor_hooks.is_enabled(CURSOR_HOOK_FILE, cursor_hook_command())
+    return pet_runtime.cursor_autostart_on()
 
 
 def _desktop_autostart_on(kind: str) -> bool:
-    system = load_state().get("system") or {}
-    return bool(system.get(f"autostart_{kind}"))
+    return pet_runtime.desktop_autostart_on(kind, load_state())
 
 
 def chatgpt_autostart_on() -> bool:
@@ -1272,7 +1110,7 @@ def set_desktop_autostart(kind: str, enabled: bool) -> None:
 
 def _managed_hook_commands(payload: object) -> list[str]:
     """Commands in a Grok hook file that this program wrote, under any path."""
-    if not isinstance(payload, dict) or payload.get("managedBy") != GROK_HOOK_MARKER:
+    if not isinstance(payload, dict) or payload.get("managedBy") != pet_runtime.GROK_HOOK_MARKER:
         return []
     try:
         return [hook["command"] for entry in payload["hooks"]["SessionStart"] for hook in entry["hooks"]]
@@ -1292,26 +1130,26 @@ def refresh_managed_hooks() -> list[str]:
         return []
     changed = []
     try:
-        payload = json.loads(HOOK_FILE.read_text(encoding="utf-8")) if HOOK_FILE.exists() else None
-        current = cursor_hook_command()
+        payload = json.loads(pet_runtime.HOOK_FILE.read_text(encoding="utf-8")) if pet_runtime.HOOK_FILE.exists() else None
+        current = pet_runtime.cursor_hook_command()
         commands = _managed_hook_commands(payload)
         if commands and commands != [current]:
-            write_text_atomic(HOOK_FILE, json.dumps(_grok_hook_payload(current), ensure_ascii=False, indent=2) + "\n")
+            write_text_atomic(pet_runtime.HOOK_FILE, json.dumps(pet_runtime._grok_hook_payload(current), ensure_ascii=False, indent=2) + "\n")
             changed.append("grok")
     except (OSError, ValueError, RuntimeError):
         pass
     try:
-        if CURSOR_HOOK_FILE.exists():
-            _payload, _hooks, session = cursor_hooks.load_config(CURSOR_HOOK_FILE)
+        if pet_runtime.CURSOR_HOOK_FILE.exists():
+            _payload, _hooks, session = cursor_hooks.load_config(pet_runtime.CURSOR_HOOK_FILE)
             ours = [entry for entry in session if isinstance(entry, dict) and entry.get("managedBy") == cursor_hooks.MARKER]
-            if ours and any(entry.get("command") != cursor_hook_command() for entry in ours):
+            if ours and any(entry.get("command") != pet_runtime.cursor_hook_command() for entry in ours):
                 install_cursor_hook()
                 changed.append("cursor")
-            _payload, _hooks, stop = cursor_hooks.load_config(CURSOR_HOOK_FILE, "stop")
+            _payload, _hooks, stop = cursor_hooks.load_config(pet_runtime.CURSOR_HOOK_FILE, "stop")
             if any(isinstance(entry, dict) and entry.get("managedBy") == cursor_hooks.USAGE_MARKER for entry in stop):
                 # Cursor's stop event carries no token counts, so the usage
                 # hook only started this program for nothing on every turn.
-                cursor_hooks.set_usage_hook(CURSOR_HOOK_FILE, None)
+                cursor_hooks.set_usage_hook(pet_runtime.CURSOR_HOOK_FILE, None)
                 changed.append("cursor-usage")
     except (OSError, ValueError, RuntimeError):
         pass
@@ -1319,9 +1157,9 @@ def refresh_managed_hooks() -> list[str]:
 
 
 def uninstall_cursor_hook(*, all_hooks: bool = False) -> None:
-    cursor_hooks.uninstall(CURSOR_HOOK_FILE, cursor_hook_command())
+    cursor_hooks.uninstall(pet_runtime.CURSOR_HOOK_FILE, pet_runtime.cursor_hook_command())
     if all_hooks:
-        cursor_hooks.set_usage_hook(CURSOR_HOOK_FILE, None)
+        cursor_hooks.set_usage_hook(pet_runtime.CURSOR_HOOK_FILE, None)
 
 
 APP_TASK_NAMES = (
@@ -1425,7 +1263,7 @@ def remove_scheduled_tasks() -> tuple[list[str], list[str]]:
             text=True,
             encoding="utf-8",
             errors="ignore",
-            creationflags=CREATE_NO_WINDOW,
+            creationflags=pet_runtime.CREATE_NO_WINDOW,
             timeout=30,
             env=env,
         )
@@ -1497,7 +1335,7 @@ def stop_app_processes() -> list[str]:
         text=True,
         encoding="utf-8",
         errors="ignore",
-        creationflags=CREATE_NO_WINDOW,
+        creationflags=pet_runtime.CREATE_NO_WINDOW,
         timeout=30,
         env=env,
     )
@@ -1680,7 +1518,7 @@ def schedule_self_delete(wait_pid: int | None = None) -> bool:
         subprocess.Popen(
             ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_path)],
             close_fds=True,
-            creationflags=DETACHED_PROCESS | CREATE_NO_WINDOW,
+            creationflags=pet_runtime.DETACHED_PROCESS | pet_runtime.CREATE_NO_WINDOW,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -1829,7 +1667,7 @@ def _shortcut_icon_path() -> Path | None:
 
 
 def desktop_shortcut_spec(*, desktop: Path | None = None) -> dict[str, object]:
-    target, args = gui_command()
+    target, args = pet_runtime.gui_command()
     folder = desktop if desktop is not None else desktop_dir()
     if os.name == "nt":
         name = "Grok额度宠物-可爱版.lnk" if fu.pack_id() == "kawaii" else "AI Quota Pet.lnk"
@@ -1998,7 +1836,7 @@ def create_desktop_shortcut() -> Path:
             if fallback.is_file():
                 return fallback
         raise RuntimeError(_shortcut_block_message(errors))
-    quoted = " ".join(shlex.quote(part) for part in gui_command()[1])
+    quoted = " ".join(shlex.quote(part) for part in pet_runtime.gui_command()[1])
     name.write_text(
         "#!/bin/bash\n"
         f"cd {shlex.quote(str(fu.install_dir()))}\n"
@@ -3088,7 +2926,7 @@ class UsagePet:
                 subprocess.Popen(
                     ["cmd", "/c", "start", "", url],
                     close_fds=True,
-                    creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
+                    creationflags=pet_runtime.DETACHED_PROCESS | pet_runtime.CREATE_NEW_PROCESS_GROUP,
                 )
             elif sys.platform == "darwin":
                 subprocess.Popen(["open", url], start_new_session=True)
@@ -3264,7 +3102,7 @@ class UsagePet:
                 subprocess.Popen(
                     ["explorer.exe", path],
                     close_fds=True,
-                    creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
+                    creationflags=pet_runtime.DETACHED_PROCESS | pet_runtime.CREATE_NEW_PROCESS_GROUP,
                 )
             elif sys.platform == "darwin":
                 subprocess.Popen(["open", path], start_new_session=True)
@@ -4137,7 +3975,7 @@ def main() -> None:
         UsagePet(preview_snapshot=visual_smoke_snapshot(), auto_close_ms=3000).run()
         return
     if "--hook" in args:
-        launch_detached()
+        pet_runtime.launch_detached()
         return
     if "--watch" in args:
         import watch_apps
