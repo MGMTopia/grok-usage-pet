@@ -7,7 +7,9 @@ a = Analysis(
     binaries=[],
     datas=[('skins', 'skins'), ('pricing.json', '.')],
     hiddenimports=[
-        'fetch_usage', 'watch_apps', 'app_version', 'usage_model', 'snapshot_store',
+        'fetch_usage', 'usage_providers', 'usage_providers.common', 'usage_providers.windows_crypto',
+        'usage_providers.grok', 'usage_providers.cursor', 'usage_providers.codex', 'usage_providers.claude',
+        'watch_apps', 'app_version', 'usage_model', 'snapshot_store',
         'cursor_hooks', 'skin_catalog', 'pet_view_model', 'pet_settings', 'info_modules',
         'quota_module', 'clock_module', 'app_update', 'localization', 'PIL._tkinter_finder',
         'token_ledger', 'local_usage_sources', 'usage_stats', 'usage_report', 'usage_csv', 'usage_budget', 'ui_tokens', 'ui_kit',
