@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -23,9 +24,17 @@ from pathlib import Path, PurePosixPath
 from app_version import APP_VERSION, INSTALL_MARKER_NAME, INSTALL_MARKER_VALUE
 
 GITHUB_OWNER = "MGMTopia"
-GITHUB_REPO = "grok-usage-pet"
-LATEST_URL = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
-HTML_RELEASE_PREFIX = f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/"
+GITHUB_REPO = "ai-quota-pet"
+# The repository's earlier name. GitHub answers API calls for a renamed
+# repository with a redirect the allowlist rejects, so both names are asked
+# for directly, the current one first.
+LEGACY_GITHUB_REPO = "grok-usage-pet"
+REPO_NAMES = (GITHUB_REPO, LEGACY_GITHUB_REPO)
+LATEST_URLS = tuple(
+    f"https://api.github.com/repos/{GITHUB_OWNER}/{name}/releases/latest" for name in REPO_NAMES
+)
+LATEST_URL = LATEST_URLS[0]
+HTML_RELEASE_PREFIXES = tuple(f"https://github.com/{GITHUB_OWNER}/{name}/releases/" for name in REPO_NAMES)
 API_HOST = "api.github.com"
 CDN_HOSTS = {
     "objects.githubusercontent.com",
@@ -113,7 +122,7 @@ def allowed_api_url(url: str) -> bool:
         and parsed.port in (None, 443)
         and not parsed.username
         and not parsed.password
-        and parsed.path == f"/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
+        and parsed.path in {f"/repos/{GITHUB_OWNER}/{name}/releases/latest" for name in REPO_NAMES}
         and not parsed.query
         and not parsed.fragment
     )
@@ -132,7 +141,9 @@ def allowed_download_url(url: str) -> bool:
     ):
         return False
     parts = parsed.path.split("/")
-    if len(parts) != 7 or parts[1:5] != [GITHUB_OWNER, GITHUB_REPO, "releases", "download"]:
+    if len(parts) != 7 or parts[1] != GITHUB_OWNER or parts[2] not in REPO_NAMES:
+        return False
+    if parts[3:5] != ["releases", "download"]:
         return False
     tag = parts[5]
     filename = urllib.parse.unquote(parts[6])
@@ -160,7 +171,7 @@ def allowed_html_url(url: str) -> bool:
     parsed = urllib.parse.urlparse(str(url or "").strip())
     if parsed.scheme != "https" or parsed.hostname != "github.com":
         return False
-    return str(url).startswith(HTML_RELEASE_PREFIX)
+    return str(url).startswith(HTML_RELEASE_PREFIXES)
 
 
 def _opener() -> urllib.request.OpenerDirector:
@@ -252,7 +263,13 @@ def parse_latest_payload(payload: dict) -> LatestRelease:
 
 
 def fetch_latest_release() -> LatestRelease:
-    raw = _get_bytes(LATEST_URL, limit=MAX_JSON_BYTES, timeout=20)
+    for url in LATEST_URLS:
+        try:
+            raw = _get_bytes(url, limit=MAX_JSON_BYTES, timeout=20)
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404 or url == LATEST_URLS[-1]:
+                raise
     try:
         payload = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:

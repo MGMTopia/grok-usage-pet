@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import io
 import hashlib
+import json
 import os
 import stat
 import subprocess
 import tempfile
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -78,6 +80,37 @@ class AppUpdateTests(unittest.TestCase):
         self.assertFalse(upd.allowed_download_url(cdn_url))
         self.assertFalse(upd.allowed_download_url(zip_url + "?unexpected=1"))
         self.assertFalse(upd.allowed_html_url("https://evil.example/releases/tag/v1"))
+
+    def test_both_repository_names_are_accepted_and_nothing_else(self) -> None:
+        name = "GrokUsagePet-v0.3.8-Windows-x64.zip"
+        for repo in ("ai-quota-pet", "grok-usage-pet"):
+            base = f"https://github.com/MGMTopia/{repo}/releases"
+            self.assertTrue(upd.allowed_api_url(f"https://api.github.com/repos/MGMTopia/{repo}/releases/latest"))
+            self.assertTrue(upd.allowed_download_url(f"{base}/download/v0.3.8/{name}"))
+            self.assertTrue(upd.allowed_html_url(f"{base}/tag/v0.3.8"))
+        for owner_repo in ("MGMTopia/other-pet", "someone/ai-quota-pet"):
+            base = f"https://github.com/{owner_repo}/releases"
+            self.assertFalse(upd.allowed_api_url(f"https://api.github.com/repos/{owner_repo}/releases/latest"))
+            self.assertFalse(upd.allowed_download_url(f"{base}/download/v0.3.8/{name}"))
+            self.assertFalse(upd.allowed_html_url(f"{base}/tag/v0.3.8"))
+
+    def test_latest_release_falls_back_to_the_earlier_name_only_on_404(self) -> None:
+        def http_error(url: str, code: int) -> urllib.error.HTTPError:
+            return urllib.error.HTTPError(url, code, "error", None, None)
+
+        payload = json.dumps(_release_payload()).encode("utf-8")
+        current, legacy = upd.LATEST_URLS
+        with mock.patch.object(upd, "_get_bytes", side_effect=[http_error(current, 404), payload]) as get:
+            self.assertEqual(upd.fetch_latest_release().version, "0.3.8")
+        self.assertEqual([call.args[0] for call in get.call_args_list], [current, legacy])
+        with mock.patch.object(upd, "_get_bytes", side_effect=[payload]) as get:
+            upd.fetch_latest_release()
+        self.assertEqual(get.call_count, 1)
+        for errors in ([http_error(current, 403)], [http_error(current, 404), http_error(legacy, 404)]):
+            with mock.patch.object(upd, "_get_bytes", side_effect=errors) as get:
+                with self.assertRaises(urllib.error.HTTPError):
+                    upd.fetch_latest_release()
+            self.assertEqual(get.call_count, len(errors))
 
     def test_api_and_asset_accept_headers_are_distinct(self) -> None:
         requests = []
