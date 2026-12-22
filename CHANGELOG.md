@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 — 2026-12-23
+
+An internal rework with no visible changes. Git tag: `v0.7.0`.
+
+- The settings window, dialogs, right-click menu, pet animation and each platform's usage fetching now live in their own modules. Panels, settings, skins and motions look and behave as before.
+- The background watcher that starts the pet when Claude, ChatGPT, Cursor or Grok opens no longer loads the pet's window code.
+
 ## 0.6.10 — 2026-12-22
 
 A fix for Megumi's hair. Git tag: `v0.6.10`.
