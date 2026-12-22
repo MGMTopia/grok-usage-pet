@@ -9,7 +9,7 @@ from usage_model import LEGACY_QUOTA_UNRECOGNIZED, SHARED_QUOTA_UNVERIFIED, SOUR
 
 QUOTA_ROWS_BY_PROVIDER = {"grok": ("sg",), "cursor": ("bot", "cm", "om")}
 GROK_USAGE_URL = "https://grok.com/dashboard/usage"
-QUOTA_FAQ_URL = "https://github.com/MGMTopia/grok-usage-pet/blob/main/docs/QUOTA-FAQ.md"
+QUOTA_FAQ_URL = "https://github.com/MGMTopia/ai-quota-pet/blob/main/docs/QUOTA-FAQ.md"
 POOL_META = {
     "sg": {"title": "SuperGrok", "tag": "周", "period": "周额度", "cover": "Chat / Build / Imagine 共用"},
     "bot": {"title": "Grok Bot", "tag": "周", "period": "周额度", "cover": "旧版 Bot 独立计量，关联权益不叠加"},

@@ -2,7 +2,7 @@
 
 **在 Windows 桌面查看 Claude Code 与 Codex 的订阅额度和本机 Token 用量。**
 
-[**下载 Windows 版**](https://github.com/MGMTopia/grok-usage-pet/releases/latest) · [支持的套餐](#支持的套餐) · [English](README.md)
+[**下载 Windows 版**](https://github.com/MGMTopia/ai-quota-pet/releases/latest) · [支持的套餐](#支持的套餐) · [English](README.md)
 
 <p align="center">
   <img src="docs/preview-zh-CN.png" width="350" alt="Windows 桌宠简体中文实拍，旧壳寄居蟹展开额度面板，显示 Codex 和 Claude Code 的示例读数" />
@@ -12,9 +12,17 @@
 
 在 **设置 → 外观** 可以选用棕色大熊猫 **栗竹**。 [查看栗竹动作表](docs/art/lizhu/README.md)
 
+## 运行它安全吗
+
+为了查询额度，桌宠会读取 Claude Code 或 Codex 已经保存在本机的登录信息。对 Claude 来说，这可能包括解密 Claude Desktop 为你的 Windows 账户保存的令牌。令牌过期时，桌宠会向对应服务续期，并写回原处。可选的旧套餐来源也以类似方式读取 Grok 和 Cursor 的登录信息。
+
+- **令牌发给谁**：只发给签发它的服务。默认设置下只连 Anthropic、OpenAI，以及用于检查更新的 GitHub。本项目没有自己的服务器，不做遥测和统计分析。[全部访问地址](SECURITY.md#network-access)
+- **下载到的是什么**：发布包由 GitHub Actions 从打了标签的源码构建，附 SHA256 文件和构建来源证明。装有 GitHub CLI 时可运行 `gh attestation verify <zip> --owner MGMTopia` 校验。
+- **SmartScreen**：安装包没有代码签名，首次运行时 Windows 可能提醒。不想运行下载的程序，可以[自己构建](docs/PACKAGING.md)。
+
 ## 安装
 
-1. 从[最新版发布页](https://github.com/MGMTopia/grok-usage-pet/releases/latest)下载 Windows ZIP。v0.6.7 包名为 **`GrokUsagePet-v0.6.7-Windows-x64.zip`**，支持 Windows 10/11 x64，无需安装 Python。
+1. 从[最新版发布页](https://github.com/MGMTopia/ai-quota-pet/releases/latest)下载 Windows ZIP。v0.6.8 包名为 **`GrokUsagePet-v0.6.8-Windows-x64.zip`**，支持 Windows 10/11 x64，无需安装 Python。
 2. 解压**整个文件夹**（含 `_internal`），双击 `GrokUsagePet.exe`。
 3. 在本机登录你使用的工具。Codex 用 `codex login` 登录 ChatGPT 账号，Claude Code 在会话中输入 `/login` 登录 Claude 订阅账号。登录后可右键寄居蟹选择「刷新」。
 
@@ -45,11 +53,11 @@
 
 ## 帮助与项目链接
 
-- 如果启动后马上退出，先确认已完整解压（含 `_internal`）。Windows 包未签名，可能触发 SmartScreen，可用发布页的 SHA256 校验 ZIP。[下载与校验文件](https://github.com/MGMTopia/grok-usage-pet/releases/latest) · [安装说明](docs/USAGE.zh-CN.md#安装)
+- 如果启动后马上退出，先确认已完整解压（含 `_internal`）。Windows 包未签名，可能触发 SmartScreen，可用发布页的 SHA256 校验 ZIP。[下载与校验文件](https://github.com/MGMTopia/ai-quota-pet/releases/latest) · [安装说明](docs/USAGE.zh-CN.md#安装)
 - 额度空白或带 `~` 标记时，查看[额度常见问题](docs/QUOTA-FAQ.md#中文)。从 v0.3.22 或更早版本升级后，仍适用的旧套餐开关需要手动开启一次。
 - [用法、自动启动与卸载](docs/USAGE.zh-CN.md) · [更新记录](CHANGELOG.md) · [开发与测试](docs/DEVELOPMENT.md) · [构建与校验](docs/PACKAGING.md) · [主题制作](docs/THEMING.md)
-- 到 [Issues](https://github.com/MGMTopia/grok-usage-pet/issues)反馈问题，或在 [Discussions](https://github.com/MGMTopia/grok-usage-pet/discussions)分享想法。发帖前请移除凭据、账号标识和额度快照。[贡献指南](CONTRIBUTING.md) · [安全说明](SECURITY.md)
+- 到 [Issues](https://github.com/MGMTopia/ai-quota-pet/issues)反馈问题，或在 [Discussions](https://github.com/MGMTopia/ai-quota-pet/discussions)分享想法。发帖前请移除凭据、账号标识和额度快照。[贡献指南](CONTRIBUTING.md) · [安全说明](SECURITY.md)
 
 AI 额度桌宠是非官方项目，代码采用 [MIT 协议](LICENSE)。角色素材和第三方依赖各有授权说明。[素材授权](ASSETS_NOTICE.md) · [第三方依赖授权](THIRD_PARTY_NOTICES.md)
 
-程序文件、本地数据目录（`%LOCALAPPDATA%\GrokUsagePet`）和发布通道沿用现有名称，便于已安装版本原地升级。
+项目最早叫 grok-usage-pet。程序文件名、ZIP 包名和本地数据目录（`%LOCALAPPDATA%\GrokUsagePet`）沿用旧名，便于已安装版本原地升级。

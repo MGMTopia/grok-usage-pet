@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.8 — 2026-12-22
+
+Much lower idle CPU use, and updates keep working when the GitHub repository is renamed. Git tag: `v0.6.8`.
+
+- The background watcher no longer runs `tasklist` every two seconds while the pet is open. On a PC with about 400 processes it had used about 14% of one core.
+- An open panel is repainted only when what it shows changes. Measured on that PC, an open quota panel fell from 7–16% of one core to about 3%, and an open clock from 14–21% to about 3%.
+- The repository moves to `MGMTopia/ai-quota-pet`. This version finds updates under either name. Versions 0.6.7 and earlier stop finding updates after the move: download the latest ZIP from the release page once.
+- The READMEs explain which sign-ins the app reads, where tokens are sent and how to check a download.
+
 ## 0.6.7 — 2026-12-12
 
 Grok Build and Grok Bot usage from a Cursor CSV export now appears in the usage charts, with clear guidance on how to export it. Git tag: `v0.6.7`.
