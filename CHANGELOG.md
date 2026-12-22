@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.9 — 2026-12-22
+
+Megumi moves more naturally. Git tag: `v0.6.9`.
+
+- Megumi glances toward the pointer before turning her head, follows broad movements through a forward-facing pose, and gathers her trailing foot with a small smile after a drag.
+
 ## 0.6.8 — 2026-12-22
 
 Much lower idle CPU use, and updates keep working when the GitHub repository is renamed. Git tag: `v0.6.8`.

@@ -211,6 +211,9 @@ class SkinCatalog:
             spec["spritesheetPath"] = "spritesheet.webp"
         return spec
 
+    def turns_path(self, skin_id: str) -> Path | None:
+        return self._child_file(skin_id, "turns.webp")
+
     def extension_path(self, skin_id: str) -> Path | None:
         path = self._child_file(skin_id, "motions.webp")
         return path if path is not None and path.is_file() else None

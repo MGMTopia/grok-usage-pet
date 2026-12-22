@@ -51,6 +51,7 @@ function catAtlas(a){
   }
 }
 for(const id of ['chujiu','crt-crab','original','megumi-kato']){
+  if(process.argv[2] && process.argv[2]!==id) continue;
   const base='skins/'+id+'/', main=base+'spritesheet.webp', extra=base+'motions.webp';
   const a=decode(main), m=decode(extra), key=(r,c)=>frame(a,r,c);
   const idle=key(0,0);
@@ -134,20 +135,7 @@ for(const id of ['chujiu','crt-crab','original','megumi-kato']){
     settle=[key(9,4),key(9,3),pip(-6,0,5,3),pip(3,-1,12,7),
       pip(11,0,7,4),pip(6,1,1,1),pip(-3,0,-1,0),idle];
   } else {
-    function step(src,bend,lean,hem,hair,heel){
-      return pose(src,(x,y)=>{
-        const upper=ramp((184-y)/88),skirt=band(y,109,159,17);
-        const ends=band(y,38,83,15)*ramp((Math.abs(x-96)-15)/11);
-        const shoe=ramp((y-153)/33)*ramp((98-x)/9);
-        return [x-lean*upper-hem*skirt-hair*ends+heel*shoe,
-          y-bend*upper+heel*shoe*0.5];
-      });
-    }
-    peek=[[0,0,0,0],[1,0,0,0],[2,1,0,-1],[1,2,0,-2],
-      [-1,3,1,-1],[-3,3,1,1],[-3,2,0,2],[-2,1,0,1]].map(v=>step(idle,...v,0));
-    settle=[step(key(9,4),0,3,-2,-2,6),step(key(9,3),2,3,-3,-2,4),
-      step(idle,5,3,-4,-2,3),step(idle,8,2,-2,-2,1),step(idle,6,0,2,0,0),
-      step(idle,2,-1,3,2,0),step(idle,-1,0,1,1,0),idle];
+    ({peek,settle}=require('./megumi.cjs')({key,pose,band,ramp,run,python,base}));
   }
   peek.forEach((b,i)=>put(m,0,i,b));
   settle.forEach((b,i)=>put(m,1,i,b));

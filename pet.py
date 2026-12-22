@@ -1013,7 +1013,8 @@ def load_atlas_frames() -> dict[str, list]:
     for name, (row, count) in ANIMATIONS.items():
         frames[name] = load_row(atlas, row, count)
     skin_id = active_skin_id()
-    extras = load_skin_spec(skin_id)["extensionAnimations"]
+    spec = load_skin_spec(skin_id)
+    extras = spec["extensionAnimations"]
     path = SKIN_CATALOG.extension_path(skin_id) if extras else None
     if path is not None:
         source = _open_skin_image(
@@ -1031,6 +1032,19 @@ def load_atlas_frames() -> dict[str, list]:
     for row, count in LOOK_ROWS:
         looks.extend(load_row(atlas, row, count))
     frames["_looks"] = looks
+    if (spec.get("directionalTransitions") is True and len(looks) == LOOK_SECTORS
+            and len(frames.get("peek", ())) == 8 and len(frames.get("settle", ())) == 8):
+        turns_path = SKIN_CATALOG.turns_path(skin_id)
+        if turns_path is not None:
+            turns = _open_skin_image(turns_path, {"WEBP"}, expected_size=(6 * CELL_W, 17 * CELL_H))
+            if turns is not None and frames.get("idle"):
+                # Entry and exit share the exact standing and tracking endpoints.
+                frames["_turns"] = [
+                    [frames["idle"][0], *load_row(turns, i, 6), look]
+                    for i, look in enumerate(looks)
+                ]
+                frames["_settle_left"] = load_row(turns, 16, 6)
+                frames["settle"][-1] = frames["idle"][0]
     return frames
 
 
@@ -2586,19 +2600,37 @@ class UsagePet:
         previous = getattr(self, "_look_target", None)
         self._look_target = self._look_index()
         if "peek" in self._anims and not self._drag:
-            if self._look_target is not None:
+            directional = "_turns" in self._anims
+            turn_back = self._look_target is None
+            if directional and self._anim in ("peek", "look") and self._look_target is not None:
+                # A large change should cross the front of the face. Following the
+                # ring instead would send a horizontal glance over the ceiling.
+                heading = self._look_frame if self._anim == "look" else getattr(self, "_peek_heading", None)
+                if heading is None:
+                    heading = self._look_target
+                depth = 7 if self._anim == "look" else (7 - self._frame if self._reverse_oneshot else self._frame)
+                delta = (self._look_target - heading) % LOOK_SECTORS
+                turn_back = depth > 2 and min(delta, LOOK_SECTORS - delta) >= 5
+                if turn_back:
+                    self._peek_heading = heading
+                elif depth <= 2:
+                    self._peek_heading = self._look_target
+                else:
+                    self._peek_heading = _step_circular_index(heading, self._look_target)
+            elif self._look_target is not None:
                 self._peek_heading = self._look_target
             elif self._anim == "look":
                 self._peek_heading = getattr(self, "_look_frame", previous)
             if self._anim == "peek" and self._oneshot == "peek":
                 # Turn around on the displayed frame, even on rapid re-entry.
-                reverse = self._look_target is None
+                reverse = turn_back
                 if reverse != self._reverse_oneshot:
                     self._frame = len(self._anims["peek"]) - 1 - self._frame
                     self._reverse_oneshot = reverse
-            elif previous is None and self._look_target is not None and self._oneshot is None:
+            elif (self._oneshot is None and self._look_target is not None
+                  and (previous is None or (directional and self._anim == "settle"))):
                 self._play_oneshot("peek")
-            elif previous is not None and self._look_target is None and self._anim in {"peek", "look"} and self._oneshot is None:
+            elif previous is not None and turn_back and self._anim in {"peek", "look"} and self._oneshot is None:
                 self._play_oneshot("peek", reverse=True)
         resolved = resolve_animation_state(
             dragging=bool(self._drag),
@@ -2629,6 +2661,10 @@ class UsagePet:
                     return opening[index]
             if self._anim == "peek" and getattr(self, "_reverse_oneshot", False):
                 index = len(frames) - 1 - index
+            if self._anim == "peek" and "_turns" in self._anims:
+                heading = getattr(self, "_peek_heading", None)
+                if heading is not None:
+                    return self._anims["_turns"][heading][index]
             if self._anim == "peek" and "peek" in CLIP_TIMINGS and index >= len(frames) - 2:
                 # Follow a side gaze through the existing three-quarter poses.
                 # On exit, follow the same path back from the last visible angle.
@@ -4571,6 +4607,8 @@ class UsagePet:
             self._look_acc = 0.0
             if name == "look":
                 self._look_frame = self._look_target
+                if "_turns" in self._anims and getattr(self, "_peek_heading", None) is not None:
+                    self._look_frame = self._peek_heading
         else:
             if name == "look" and self._look_target is not None:
                 if self._look_frame is None:
