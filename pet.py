@@ -41,6 +41,7 @@ import clock_panel
 import settings_window
 import dialogs
 import context_menu
+import pet_motion
 import ui_kit
 import ui_tokens
 import usage_budget
@@ -2441,180 +2442,31 @@ class UsagePet:
             self._layout_busy = False
 
     def _load_sprites(self) -> None:
-        if ImageTk is None:
-            return
-        cached = self._skin_frame_cache.get(self.skin_id)
-        if cached is not None:
-            anims, looks = cached
-            self._anims = anims
-            self._looks = looks
-            return
-        loaded = load_atlas_frames()
-        self._looks = list(loaded.pop("_looks", []))
-        self._anims = loaded
-        if self._anims:
-            self._skin_frame_cache[self.skin_id] = (self._anims, self._looks)
-            return
-        for key, name in (
-            ("idle", "pet_idle.png"),
-            ("happy", "pet_happy.png"),
-            ("low", "pet_low.png"),
-        ):
-            photo = load_sprite(name, SPRITE_H)
-            if photo is not None:
-                self._photos[key] = photo
+        return pet_motion.load_sprites(self)
 
     def mood(self) -> str:
-        remaining = self._remainings()
-        if not remaining:
-            return "idle"
-        worst = min(remaining)
-        if worst < 20:
-            return "low"
-        if worst >= 55:
-            return "happy"
-        return "idle"
+        return pet_motion.mood(self)
 
     def _note_activity(self) -> None:
-        self._last_activity = time.monotonic()
+        return pet_motion.note_activity(self)
 
     def _maybe_idle_wave(self, now: float) -> None:
-        if self._drag or self._oneshot or self._closing:
-            return
-        if not idle_wave_due(self._last_activity, now):
-            return
-        self._play_oneshot("waving")
-        self._last_activity = now
+        return pet_motion.maybe_idle_wave(self, now)
 
-    def _play_oneshot(self, name: str, *, reverse: bool = False) -> None:
-        if name not in self._anims:
-            return
-        self._oneshot = name
-        self._reverse_oneshot = reverse
-        if self._anim == name:
-            self._frame = 0
-            self._frame_acc = 0.0
+    def _play_oneshot(self, name: str, *, reverse: bool=False) -> None:
+        return pet_motion.play_oneshot(self, name, reverse=reverse)
 
     def _play_module_reaction(self, name: str) -> None:
-        if self._drag or self._oneshot in {"waving", "jumping", "alarm"}:
-            return
-        self._play_oneshot(name)
+        return pet_motion.play_module_reaction(self, name)
 
     def _look_index(self) -> int | None:
-        if len(self._looks) < 16:
-            return None
-        try:
-            px = self.root.winfo_pointerx()
-            py = self.root.winfo_pointery()
-            wx = self.root.winfo_rootx()
-            wy = self.root.winfo_rooty()
-        except tk.TclError:
-            return None
-        x0, y0, x1, y1 = self._sprite_box
-        cx = wx + (x0 + x1) / 2
-        cy = wy + (y0 + y1) / 2
-        dx = px - cx
-        dy = py - cy
-        dist = math.hypot(dx, dy)
-        active = self._anim in {"peek", "look"} and self._look_target is not None
-        min_dist, max_dist = LOOK_STAY_DISTANCE if active else LOOK_ENTER_DISTANCE
-        if dist < min_dist or dist > max_dist:
-            return None
-        ang = math.degrees(math.atan2(dx, -dy))
-        if ang < 0:
-            ang += 360
-        if active:
-            target_center = self._look_target * LOOK_STEP_DEGREES
-            hold_angle = LOOK_STEP_DEGREES / 2 + LOOK_SECTOR_HYSTERESIS_DEGREES
-            if _angular_distance_degrees(ang, target_center) <= hold_angle:
-                return self._look_target
-        return int((ang + LOOK_STEP_DEGREES / 2) / LOOK_STEP_DEGREES) % LOOK_SECTORS
+        return pet_motion.look_index(self)
 
     def _current_anim(self) -> str:
-        # Pointer interaction is an explicit user action. Keep it ahead of the
-        # ambient waiting/running/review states; otherwise a fresh machine with
-        # no snapshot yet, an in-flight refresh, or an open quota bubble can
-        # calculate a look target but never display any of the 16 look frames.
-        previous = getattr(self, "_look_target", None)
-        self._look_target = self._look_index()
-        if "peek" in self._anims and not self._drag:
-            directional = "_turns" in self._anims
-            turn_back = self._look_target is None
-            if directional and self._anim in ("peek", "look") and self._look_target is not None:
-                # A large change should cross the front of the face. Following the
-                # ring instead would send a horizontal glance over the ceiling.
-                heading = self._look_frame if self._anim == "look" else getattr(self, "_peek_heading", None)
-                if heading is None:
-                    heading = self._look_target
-                depth = 7 if self._anim == "look" else (7 - self._frame if self._reverse_oneshot else self._frame)
-                delta = (self._look_target - heading) % LOOK_SECTORS
-                turn_back = depth > 2 and min(delta, LOOK_SECTORS - delta) >= 5
-                if turn_back:
-                    self._peek_heading = heading
-                elif depth <= 2:
-                    self._peek_heading = self._look_target
-                else:
-                    self._peek_heading = _step_circular_index(heading, self._look_target)
-            elif self._look_target is not None:
-                self._peek_heading = self._look_target
-            elif self._anim == "look":
-                self._peek_heading = getattr(self, "_look_frame", previous)
-            if self._anim == "peek" and self._oneshot == "peek":
-                # Turn around on the displayed frame, even on rapid re-entry.
-                reverse = turn_back
-                if reverse != self._reverse_oneshot:
-                    self._frame = len(self._anims["peek"]) - 1 - self._frame
-                    self._reverse_oneshot = reverse
-            elif (self._oneshot is None and self._look_target is not None
-                  and (previous is None or (directional and self._anim == "settle"))):
-                self._play_oneshot("peek")
-            elif previous is not None and turn_back and self._anim in {"peek", "look"} and self._oneshot is None:
-                self._play_oneshot("peek", reverse=True)
-        resolved = resolve_animation_state(
-            dragging=bool(self._drag),
-            drag_dx=getattr(self, "_drag_dx", 0),
-            oneshot=getattr(self, "_oneshot", None),
-            look_target=self._look_target,
-            snapshot_present=self.snap is not None,
-            busy=getattr(self, "_busy", False),
-            bars_visible=self.bars_visible(),
-            animations=self._anims,
-            quota_enabled=quota_sources_enabled(getattr(self, "enabled", DEFAULT_ENABLED)),
-            current_animation=getattr(self, "_anim", "idle"),
-        )
-        if resolved is not None:
-            return resolved
-        return self.mood()
+        return pet_motion.current_anim(self)
 
     def _current_photo(self):
-        if self._anim == "look":
-            if self._look_frame is not None and len(self._looks) >= LOOK_SECTORS:
-                return self._looks[self._look_frame % len(self._looks)]
-        frames = self._anims.get(self._anim) or self._anims.get("idle") or []
-        if frames:
-            index = self._frame % len(frames)
-            if self._anim == "settle":
-                opening = self._anims.get("_settle_" + getattr(self, "_settle_direction", ""), ())
-                if index < len(opening):
-                    return opening[index]
-            if self._anim == "peek" and getattr(self, "_reverse_oneshot", False):
-                index = len(frames) - 1 - index
-            if self._anim == "peek" and "_turns" in self._anims:
-                heading = getattr(self, "_peek_heading", None)
-                if heading is not None:
-                    return self._anims["_turns"][heading][index]
-            if self._anim == "peek" and "peek" in CLIP_TIMINGS and index >= len(frames) - 2:
-                # Follow a side gaze through the existing three-quarter poses.
-                # On exit, follow the same path back from the last visible angle.
-                heading = getattr(self, "_peek_heading", None)
-                if heading is not None and len(getattr(self, "_looks", ())) >= LOOK_SECTORS:
-                    angle = (heading + 8) % 16 - 8
-                    if 3 <= abs(angle) <= 5:
-                        step = round(abs(angle) * (index - len(frames) + 3) / 3)
-                        return self._looks[step if angle > 0 else -step]
-            return frames[index]
-        mood = self.mood()
-        return self._photos.get(mood) or self._photos.get("idle")
+        return pet_motion.current_photo(self)
 
     def visible_rows(self) -> tuple[str, ...]:
         return visible_quota_rows(BUBBLE_ROWS, self.enabled, self.snap)
@@ -3821,76 +3673,7 @@ class UsagePet:
         self.draw()
 
     def animate(self) -> None:
-        self._tick += 1
-        now = time.monotonic()
-        elapsed_ms = (now - self._last_anim_at) * 1000.0
-        self._last_anim_at = now
-        self._maybe_idle_wave(now)
-        name = self._current_anim()
-        frames = self._anims.get(name) or []
-        if name != self._anim:
-            self._anim = name
-            self._frame = 0
-            self._frame_acc = 0.0
-            self._look_acc = 0.0
-            if name == "look":
-                self._look_frame = self._look_target
-                if "_turns" in self._anims and getattr(self, "_peek_heading", None) is not None:
-                    self._look_frame = self._peek_heading
-        else:
-            if name == "look" and self._look_target is not None:
-                if self._look_frame is None:
-                    self._look_frame = self._look_target
-                steps, self._look_acc = _frame_clock_steps(
-                    self._look_acc,
-                    elapsed_ms,
-                    LOOK_TRANSITION_MS,
-                )
-                for _ in range(min(steps, LOOK_SECTORS)):
-                    if self._look_frame == self._look_target:
-                        break
-                    self._look_frame = _step_circular_index(
-                        self._look_frame,
-                        self._look_target,
-                    )
-            elif frames:
-                timing = CLIP_TIMINGS.get(name)
-                if timing and len(timing) == len(frames) and self._oneshot == name:
-                    steps, self._frame_acc = _clip_steps(
-                        self._frame_acc, elapsed_ms, timing, self._frame, self._reverse_oneshot)
-                else:
-                    steps, self._frame_acc = _frame_clock_steps(
-                        self._frame_acc, elapsed_ms, ANIM_MS.get(name, 200))
-                last = len(frames) - 1
-                if steps and self._oneshot == name and name in ONESHOT_ANIMS:
-                    next_frame = self._frame + steps
-                    if next_frame > last:
-                        self._frame = last
-                        self._frame_acc = 0.0
-                        if self._oneshot == name:
-                            self._oneshot = None
-                    else:
-                        self._frame = next_frame
-                elif steps:
-                    self._frame = (self._frame + steps) % len(frames)
-        if getattr(self, "clock_enabled", {}).get("timer"):
-            was_ringing = bool(clock_module.normalize_clock_state(getattr(self, "clock_state", {})).get("timer_ringing"))
-            self.clock_state = clock_module.advance_timer(getattr(self, "clock_state", {}), time.time())
-            if self.clock_state.get("timer_ringing") and not was_ringing:
-                self._raise_alarm()
-                self.persist()
-            elif self.clock_state.get("timer_ringing") and not self._drag:
-                pulses = getattr(self, "_alarm_pulses", 0)
-                if self._oneshot is None and pulses < (1 if "alarm" in self._anims else 4):
-                    self._play_alarm_pulse()
-        self._draw_frame()
-        self.root.after(TICK_MS, self.animate)
-        host = getattr(self, "_modules", None)
-        interval = host.refresh_ms(self.enabled) if host is not None else (
-            REFRESH_MS if quota_sources_enabled(self.enabled) else None
-        )
-        if interval and self._tick * TICK_MS % interval < TICK_MS:
-            self.refresh_now()
+        return pet_motion.animate(self)
 
     def draw(self) -> None:
         """Repaint everything: the sprite and the panels drawn over it."""
@@ -3910,42 +3693,7 @@ class UsagePet:
             self._draw_overlay()
 
     def _draw_sprite(self) -> None:
-        c = self.canvas
-        sprite_y = self._sprite_y
-        cx = self._win_w // 2
-        photo = self._current_photo()
-        item = getattr(self, "_sprite_item", None)
-        if photo is not None:
-            h = photo.height()
-            w = photo.width()
-            center = (cx, sprite_y + h // 2)
-            if item is not None and c.type(item) == "image":
-                if getattr(self, "_sprite_center", None) != center:
-                    c.coords(item, *center)
-                if getattr(self, "_sprite_photo", None) is not photo:
-                    c.itemconfigure(item, image=photo)
-            else:
-                c.delete(SPRITE_TAG)
-                item = c.create_image(*center, image=photo, tags=(SPRITE_TAG,))
-                c.tag_lower(item)
-            self._sprite_item, self._sprite_photo, self._sprite_center = item, photo, center
-            self._sprite_box = (cx - w // 2, sprite_y, cx + w // 2, sprite_y + h)
-            return
-        c.delete(SPRITE_TAG)
-        self._sprite_item = self._sprite_photo = self._sprite_center = None
-        c.create_oval(
-            cx - 48,
-            sprite_y + 20,
-            cx + 48,
-            sprite_y + 120,
-            fill="#f7f7f7",
-            outline="#222",
-            width=2,
-            tags=(SPRITE_TAG,),
-        )
-        c.create_text(cx, sprite_y + 70, text=":)", font=("Segoe UI", 18, "bold"), tags=(SPRITE_TAG,))
-        c.tag_lower(SPRITE_TAG)
-        self._sprite_box = (cx - 48, sprite_y + 20, cx + 48, sprite_y + 120)
+        return pet_motion.draw_sprite(self)
 
     def _overlay_key(self) -> tuple:
         """Everything the overlay shows that can change between draw() calls.
