@@ -79,7 +79,12 @@ module.exports=function({key,pose,band,ramp,run,python,base}){
     ];
   }
   const rows=looks.map((_,i)=>gaze(i).slice(1,-1));
-  rows.push(stop(-1).slice(0,6));
+  // Coming to rest from the left starts on the left gaze's own frames. Raising
+  // that head over the standing torso cut the hair ends flat at the collar.
+  // Only the legs stay on the standing key: the feet remain planted.
+  const planted=b=>{const out=Buffer.from(b),seam=147*192*4;idle.copy(out,seam,seam);return out;};
+  const left=gaze(12);
+  rows.push([planted(left[6]),planted(left[5]),...stop(-1).slice(2,6)]);
   const pixels=Buffer.concat(rows.flatMap(row=>Array.from({length:208},(_,y)=>
     Buffer.concat(row.map(b=>b.subarray(y*768,(y+1)*768))))));
   run(python,['-c',"from PIL import Image;import sys;Image.frombytes('RGBA',(1152,3536),sys.stdin.buffer.read()).save(sys.argv[1],lossless=True)",base+'turns.webp'],{input:pixels});
