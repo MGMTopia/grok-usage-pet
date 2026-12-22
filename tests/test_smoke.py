@@ -24,6 +24,7 @@ from PIL import Image, ImageChops  # noqa: E402
 
 import fetch_usage  # noqa: E402
 import pet  # noqa: E402
+import pet_runtime  # noqa: E402
 import watch_apps  # noqa: E402
 
 
@@ -349,8 +350,8 @@ class SourceSmokeTests(unittest.TestCase):
 
     def test_watcher_launch_policy_is_pure(self) -> None:
         with (
-            mock.patch.object(pet, "grok_autostart_on", return_value=True),
-            mock.patch.object(pet, "cursor_autostart_on", return_value=False),
+            mock.patch.object(pet_runtime, "grok_autostart_on", return_value=True),
+            mock.patch.object(pet_runtime, "cursor_autostart_on", return_value=False),
         ):
             self.assertTrue(watch_apps.want_launch({"grok.exe"}))
             self.assertFalse(watch_apps.want_launch({"cursor.exe"}))
@@ -366,7 +367,7 @@ class SourceSmokeTests(unittest.TestCase):
         with (
             mock.patch.object(watch_apps, "pet_running", return_value=True),
             mock.patch.object(watch_apps, "running_procs", side_effect=AssertionError("listed")),
-            mock.patch.object(pet, "launch_detached") as launch,
+            mock.patch.object(pet_runtime, "launch_detached") as launch,
         ):
             self.assertFalse(watch_apps.watch_once())
         launch.assert_not_called()
@@ -378,7 +379,7 @@ class SourceSmokeTests(unittest.TestCase):
                 mock.patch.object(watch_apps, "pet_running", return_value=False),
                 mock.patch.object(watch_apps, "running_procs", return_value={"grok.exe": {10}}),
                 mock.patch.object(watch_apps, "allow_autostart", return_value=allowed),
-                mock.patch.object(pet, "launch_detached") as launch,
+                mock.patch.object(pet_runtime, "launch_detached") as launch,
             ):
                 self.assertEqual(watch_apps.watch_once(), allowed)
                 self.assertEqual(launch.called, allowed)
@@ -386,8 +387,8 @@ class SourceSmokeTests(unittest.TestCase):
     def test_manual_close_blocks_autostart_until_app_restarts(self) -> None:
         dismiss = {"dismissed": True, "grok_pids": [10], "cursor_pids": [20]}
         with (
-            mock.patch.object(pet, "grok_autostart_on", return_value=True),
-            mock.patch.object(pet, "cursor_autostart_on", return_value=True),
+            mock.patch.object(pet_runtime, "grok_autostart_on", return_value=True),
+            mock.patch.object(pet_runtime, "cursor_autostart_on", return_value=True),
         ):
             self.assertFalse(watch_apps.allow_autostart({"grok.exe": {10}, "cursor.exe": {20}}, dismiss=dismiss))
             self.assertFalse(watch_apps.allow_autostart({"grok.exe": {10}, "agent.exe": {99}}, dismiss=dismiss))
@@ -398,20 +399,20 @@ class SourceSmokeTests(unittest.TestCase):
     def test_desktop_process_names_follow_without_reading_accounts(self) -> None:
         dismiss = {"dismissed": True, "chatgpt_pids": [30], "claude_pids": [40]}
         with (
-            mock.patch.object(pet, "grok_autostart_on", return_value=False),
-            mock.patch.object(pet, "cursor_autostart_on", return_value=False),
-            mock.patch.object(pet, "chatgpt_autostart_on", return_value=True),
-            mock.patch.object(pet, "claude_autostart_on", return_value=False),
+            mock.patch.object(pet_runtime, "grok_autostart_on", return_value=False),
+            mock.patch.object(pet_runtime, "cursor_autostart_on", return_value=False),
+            mock.patch.object(pet_runtime, "chatgpt_autostart_on", return_value=True),
+            mock.patch.object(pet_runtime, "claude_autostart_on", return_value=False),
         ):
             self.assertTrue(watch_apps.want_launch({"chatgpt.exe"}))
             self.assertFalse(watch_apps.want_launch({"claude.exe"}))
             self.assertFalse(watch_apps.allow_autostart({"chatgpt.exe": {30}}, dismiss=dismiss))
             self.assertTrue(watch_apps.allow_autostart({"chatgpt.exe": {31}}, dismiss=dismiss))
         with (
-            mock.patch.object(pet, "grok_autostart_on", return_value=False),
-            mock.patch.object(pet, "cursor_autostart_on", return_value=False),
-            mock.patch.object(pet, "chatgpt_autostart_on", return_value=False),
-            mock.patch.object(pet, "claude_autostart_on", return_value=True),
+            mock.patch.object(pet_runtime, "grok_autostart_on", return_value=False),
+            mock.patch.object(pet_runtime, "cursor_autostart_on", return_value=False),
+            mock.patch.object(pet_runtime, "chatgpt_autostart_on", return_value=False),
+            mock.patch.object(pet_runtime, "claude_autostart_on", return_value=True),
         ):
             self.assertTrue(watch_apps.want_launch({"claude"}))
             self.assertFalse(watch_apps.want_launch({"chatgpt"}))
