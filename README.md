@@ -26,7 +26,7 @@ To ask for your quota, the app reads the sign-in that Claude Code or Codex alrea
 
 ## Install
 
-1. Download the Windows ZIP from the [latest release](https://github.com/MGMTopia/ai-quota-pet/releases/latest). The v0.6.10 package is **`GrokUsagePet-v0.6.10-Windows-x64.zip`**. Windows 10/11 x64 can run the portable build without Python.
+1. Download the Windows ZIP from the [latest release](https://github.com/MGMTopia/ai-quota-pet/releases/latest). The v0.7.0 package is **`GrokUsagePet-v0.7.0-Windows-x64.zip`**. Windows 10/11 x64 can run the portable build without Python.
 2. Extract the **entire folder**, including `_internal`, and open `GrokUsagePet.exe`.
 3. Sign in locally to the tool you use. Use `codex login` with your ChatGPT account, or enter `/login` in Claude Code with your Claude subscription. Right-click the crab and choose **Refresh** after signing in.
 
