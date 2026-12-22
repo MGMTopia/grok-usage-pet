@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.10 — 2026-12-22
+
+A fix for Megumi's hair. Git tag: `v0.6.10`.
+
+- Megumi's hair no longer breaks apart for a moment when she comes to rest after moving left.
+
 ## 0.6.9 — 2026-12-22
 
 Megumi moves more naturally. Git tag: `v0.6.9`.
