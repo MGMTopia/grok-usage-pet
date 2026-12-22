@@ -1,4 +1,4 @@
-"""Offline Grok Build history and accepted Cursor desktop usage events."""
+"""Offline Grok Build history; Cursor desktop rows recorded before v0.6.7 stay readable."""
 
 from __future__ import annotations
 
@@ -7,11 +7,9 @@ import json
 import os
 import re
 import sqlite3
-import sys
-from contextlib import closing
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
 from localization import tr
 
@@ -241,59 +239,3 @@ def scan_grok(db, root: Path, budget: int, cancelled) -> tuple[bool, int, bool]:
                 invalid += 1
         db.execute("INSERT OR REPLACE INTO grok_files VALUES (?, ?, ?)", (key, *signature))
     return False, invalid, failed
-
-
-def record_cursor(database: Path, payload: dict, allowed) -> bool:
-    """Record numeric stop data. Conversation identifiers stay hashed."""
-    if not isinstance(payload, dict) or payload.get("hook_event_name") != "stop":
-        return False
-    conversation = payload.get("conversation_id")
-    generation = payload.get("generation_id")
-    if not all(isinstance(key, str) and 0 < len(key) <= 200 for key in (conversation, generation)):
-        return False
-    usage = payload.get("usage", payload.get("token_usage", payload))
-    if not isinstance(usage, dict):
-        return False
-    try:
-        counts = (_counter(usage, "input_tokens", None), _counter(usage, "cache_write_tokens"),
-                  _counter(usage, "cache_read_tokens"), _counter(usage, "output_tokens", None),
-                  _counter(usage, "reasoning_tokens"), 1)
-    except ValueError:
-        return False
-    if not any(counts[:4]) or counts[4] > counts[3] or not allowed():
-        return False
-    roots = payload.get("workspace_roots")
-    workspace = roots[0] if isinstance(roots, list) and roots and isinstance(roots[0], str) else ""
-    project = _label(PureWindowsPath(workspace).name)
-    minute = int(datetime.now(UTC).timestamp() // 60)
-    with closing(sqlite3.connect(database, timeout=2)) as db, db:
-        db.executescript(SCHEMA)
-        db.execute("BEGIN IMMEDIATE")
-        if not allowed():
-            return False
-        _insert(db, "cursor_ide", _digest(conversation, generation), minute, _label(payload.get("model")),
-                project, counts, None)
-    return True
-
-
-def cursor_hook(database: Path, allowed) -> None:
-    """Handle Cursor's redirected stdin even in windowed Windows builds."""
-    if not allowed():
-        return
-    try:
-        stream = sys.stdin.buffer if sys.stdin is not None else None
-        if stream is None and os.name == "nt":
-            import ctypes
-            import msvcrt
-
-            get_handle = ctypes.windll.kernel32.GetStdHandle
-            get_handle.restype = ctypes.c_void_p
-            handle = get_handle(-10)
-            if handle not in (None, ctypes.c_void_p(-1).value):
-                stream = os.fdopen(msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY), "rb")
-        if stream is not None:
-            raw = stream.read(2 * 1024 * 1024 + 1)
-            if len(raw) <= 2 * 1024 * 1024:
-                record_cursor(database, json.loads(raw), allowed)
-    except (OSError, ValueError, RecursionError, sqlite3.Error):
-        pass

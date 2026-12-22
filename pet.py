@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Desktop pet that shows SuperGrok + Grok Bot remaining usage."""
+"""Desktop pet that shows Claude Code and Codex quota, a clock and local token usage.
+
+Legacy SuperGrok, Grok Bot and Cursor quota rows are optional and off by default.
+"""
 
 from __future__ import annotations
 

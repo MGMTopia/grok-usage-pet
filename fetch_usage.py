@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch remaining Grok usage and map it to local files.
+"""Fetch remaining subscription quota and write it to local snapshot files.
 
 Reads (leave these where the apps put them):
   ~/.grok/auth.json                                  SuperGrok / Grok Build login
@@ -12,9 +12,11 @@ Reads (leave these where the apps put them):
 Writes snapshots to the OS app-data folder (%%LOCALAPPDATA%%/GrokUsagePet on
 Windows, ~/Library/Application Support/GrokUsagePet on macOS).
 
-Legacy weekly meters (the unified paid plan shares its allowance):
+Default sources: Codex (ChatGPT login) and Claude Code. Legacy sources, off by
+default and turned on under Settings → Quota panel:
   SuperGrok  — Chat / Build / Imagine / Voice (CLI-proxy billing)
   Grok Bot   — metered on the Cursor account (DashboardService/GetSandUsageStatus)
+  Cursor     — monthly included and on-demand meters
 
 Each provider lives in its own module under usage_providers/ (login, decryption
 and requests); this module aggregates them into one snapshot and re-exports

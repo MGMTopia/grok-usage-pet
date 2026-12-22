@@ -138,7 +138,7 @@ mixed-DPI or hot-plug check.
 - `clock_module.py`: local clock panel and themed alarm
 - `token_ledger.py`: local session parsing, incremental scan positions and SQLite token totals
 - `usage_stats.py`: background usage worker and daily summaries
-- `local_usage_sources.py`: persisted Grok Build USD amounts and recorded Cursor desktop stop events (the Cursor usage hook is no longer installed since v0.6.7)
+- `local_usage_sources.py`: persisted Grok Build USD amounts. It no longer receives Cursor desktop stop events: the Cursor usage hook has not been installed since v0.6.7, and Cursor desktop rows recorded before then stay in the ledger and keep showing
 - `cursor_spend.py`: Cursor usage CSV import
 - `usage_report.py`: standalone offline HTML report
 - `usage_csv.py`: daily CSV aggregation and spreadsheet-safe text fields

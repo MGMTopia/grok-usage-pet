@@ -1,10 +1,12 @@
 import json
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 import cursor_hooks
-from local_usage_sources import record_cursor
+import local_usage_sources
 from token_ledger import TokenLedger
 from usage_report import report_data
 
@@ -41,21 +43,21 @@ class LocalSourcesTests(unittest.TestCase):
         self.assertEqual(sum(row[2] for row in payload["grok_cost"]), 1)
         self.assertEqual(sum(row[3] for row in payload["grok_cost"]), 1)
 
-    def test_cursor_records_only_opted_in_numeric_events(self):
-        event = {"hook_event_name": "stop", "conversation_id": "private-session",
-                 "generation_id": "turn-1", "model": "sample", "workspace_roots": ["D:/private/Example"],
-                 "user_email": "private-email", "text": "private-prompt",
-                 "input_tokens": 100, "output_tokens": 40, "cache_write_tokens": 20, "cache_read_tokens": 500}
-        self.assertFalse(record_cursor(self.ledger.database, event, lambda: False))
-        self.assertFalse(self.ledger.database.exists())
-        self.assertTrue(record_cursor(self.ledger.database, event, lambda: True))
-        self.assertTrue(record_cursor(self.ledger.database, event, lambda: True))
+    def test_cursor_rows_from_older_versions_still_count(self):
+        # v0.6.6 and earlier recorded Cursor desktop turns from its stop hook;
+        # the hook is gone, but rows already in the ledger keep showing.
+        self.ledger.scan()
+        with closing(sqlite3.connect(self.ledger.database)) as db, db:
+            db.executescript(local_usage_sources.SCHEMA)
+            local_usage_sources._insert(db, "cursor_ide", "a" * 64, 29_000_000, "sample", "Example",
+                                        (100, 20, 500, 40, 0, 1), None)
         row, = self.ledger.rows()
         self.assertEqual((row.source, row.total, row.cache_read, row.project), ("cursor_ide", 160, 500, "Example"))
         self.assertEqual(self.ledger.spend_summary(), (None, 0, 1))
-        raw = self.ledger.database.read_bytes()
-        for secret in (b"private-session", b"private-email", b"private-prompt", b"D:/private"):
-            self.assertNotIn(secret, raw)
+
+    def test_stop_hook_receiver_is_gone(self):
+        self.assertFalse(hasattr(local_usage_sources, "record_cursor"))
+        self.assertFalse(hasattr(local_usage_sources, "cursor_hook"))
 
     def test_hook_management_preserves_existing_hooks(self):
         path = self.root / "hooks.json"
