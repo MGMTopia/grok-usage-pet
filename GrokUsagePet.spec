@@ -11,6 +11,7 @@ a = Analysis(
         'cursor_hooks', 'skin_catalog', 'pet_view_model', 'pet_settings', 'info_modules',
         'quota_module', 'clock_module', 'app_update', 'localization', 'PIL._tkinter_finder',
         'token_ledger', 'local_usage_sources', 'usage_stats', 'usage_report', 'usage_csv', 'usage_budget', 'ui_tokens', 'ui_kit',
+        'settings_window',
     ],
     hookspath=[],
     hooksconfig={},
