@@ -39,6 +39,8 @@ import quota_panel
 import clock_module
 import clock_panel
 import settings_window
+import dialogs
+import context_menu
 import ui_kit
 import ui_tokens
 import usage_budget
@@ -2192,72 +2194,7 @@ class UsagePet:
         self.root.after(12_000, self._auto_check_update)
 
     def _show_first_run(self, choices=None) -> None:
-        defaults = {
-            "quota": quota_sources_enabled(self.enabled),
-            "usage": self.usage_state["enabled"],
-            "clock": any(self.clock_enabled.values()),
-        }
-        lang = self.language
-        title = tr(lang, "first_run.title", "设置桌面宠物")
-        dlg, body, skin = self._themed_dialog(title)
-        self._onboarding_dialog = dlg
-        colors = skin.colors
-        bg = colors["surface_inner"]
-        detected = first_run.detected_tools()
-        detection = (tr(lang, "first_run.detected", "本机检测到：{tools}", tools=", ".join(detected))
-                     if detected else tr(lang, "first_run.no_tools", "未检测到支持的工具，仍可选择显示的板块。"))
-        for message in (detection, tr(lang, "first_run.choose", "选择桌宠要显示的板块。")):
-            label = tk.Label(body, text=message, bg=bg, fg=colors["text_inner"], font=skin.font("body"),
-                             justify="left", anchor="w", wraplength=280)
-            label.pack(fill="x", pady=(0, 8))
-            label.bind("<Configure>", lambda event, widget=label: widget.configure(wraplength=max(1, event.width - 4)))
-
-        def set_language(selected: str) -> None:
-            if selected != self.language:
-                self.language = selected
-                next_choices = {key: var.get() for key, var in variables.items()}
-                dlg.destroy()
-                self._show_first_run(next_choices)
-
-        languages = [(key, LANGUAGE_NAMES[key]) for key in SUPPORTED_LANGUAGES]
-        ui_kit.settings_select(body, skin, lang, languages, set_language).pack(fill="x", pady=(0, 8))
-        variables = {}
-        for key, label in (
-            ("quota", "额度 · 使用现有登录并联网查询"),
-            ("usage", "Token 用量 · 读取本机用量记录"),
-            ("clock", "时钟 · 显示时间和计时工具"),
-        ):
-            var = tk.BooleanVar(dlg, value=(choices or defaults)[key])
-            variables[key] = var
-            ui_kit.settings_switch(body, skin, tr(lang, f"first_run.{key}", label), var, lambda: None,
-                                   round_rect=canvas_round_rect)
-
-        def finish(apply: bool) -> None:
-            if not self._onboarding_pending:
-                return
-            if apply:
-                if not variables["quota"].get():
-                    self.enabled.update(dict.fromkeys(self.enabled, False))
-                if not variables["clock"].get():
-                    self.clock_enabled.update(dict.fromkeys(self.clock_enabled, False))
-                self.usage_state["enabled"] = variables["usage"].get()
-            self.persist()
-            self._onboarding_pending = False
-            dlg.destroy()
-            self._rebuild_menu()
-            self._apply_layout()
-            self.draw()
-            self._start_panel_refreshes()
-
-        ui_kit.settings_button(body, skin, tr(lang, "first_run.apply", "应用选择"),
-                               lambda: finish(True), primary=True).pack(fill="x", pady=(8, 4))
-        skip = ui_kit.settings_button(body, skin, tr(lang, "first_run.skip", "保留默认设置"), lambda: finish(False))
-        skip.pack(fill="x")
-        dlg._theme_close_action = lambda: finish(False)
-        dlg.protocol("WM_DELETE_WINDOW", dlg._theme_close_action)
-        self._place_themed_window(dlg, self.root)
-        dlg.grab_set()
-        skip.focus_force()
+        return dialogs.show_first_run(self, choices)
 
     def _arm_hover(self) -> None:
         self._hover_armed = True
@@ -2900,140 +2837,13 @@ class UsagePet:
         self.draw()
 
     def _rebuild_menu(self) -> None:
-        menu = getattr(self, "menu", None)
-        if menu is None or not hasattr(menu, "delete") or not hasattr(menu, "add_command"):
-            return
-        try:
-            menu.delete(0, "end")
-            lang = getattr(self, "language", "zh-CN")
-            _t = lambda key, zh, **values: tr(lang, key, zh, **values)
-            items: list[tuple[str, str, object, str]] = []
+        return context_menu.rebuild_menu(self)
 
-            def add(label: str, command, role: str = "normal") -> None:
-                items.append(("command", label, command, role))
-                menu.add_command(label=label, command=command)
-
-            def separator() -> None:
-                items.append(("separator", "", None, "normal"))
-                menu.add_separator()
-
-            add(_t("menu.pin", "固定 / 取消固定面板"), self.toggle_expand)
-            add(_t("menu.settings", "设置…"), self.open_settings, "primary")
-            available = self.available_panels()
-            if self.active_panel() == "usage":
-                if "clock" in available:
-                    add(_t("menu.to_clock", "切换到时钟"), lambda: self._set_info_panel("clock"))
-                if "quota" in available:
-                    add(_t("menu.to_quota", "切换到额度"), lambda: self._set_info_panel("quota"))
-            elif "quota" in available and "clock" in available:
-                other = "clock" if self.active_panel() == "quota" else "quota"
-                add(
-                    _t("menu.to_clock", "切换到时钟") if other == "clock" else _t("menu.to_quota", "切换到额度"),
-                    lambda p=other: self._set_info_panel(p),
-                )
-            if "usage" in available and self.active_panel() != "usage":
-                add(_t("menu.to_usage", "切换到用量"), lambda: self._set_info_panel("usage"))
-            if "usage" in available:
-                add(_t("menu.open_usage_report", "打开用量报表"), self._open_usage_report)
-            if getattr(self, "clock_enabled", {}).get("timer") and self.active_panel() == "clock":
-                state = clock_module.normalize_clock_state(getattr(self, "clock_state", {}))
-                running = bool(state.get("timer_running"))
-                ringing = bool(state.get("timer_ringing"))
-                timer_label = _t("menu.stop_alarm", "关掉铃声") if ringing else (_t("menu.pause_timer", "暂停闹钟") if running else _t("menu.start_timer", "开始闹钟"))
-                add(timer_label, self._toggle_timer)
-                add(_t("menu.reset_timer", "计时归零"), self._reset_timer)
-            if quota_sources_enabled(getattr(self, "enabled", DEFAULT_ENABLED)):
-                add(_t("menu.refresh", "刷新额度"), self.refresh_now)
-            add(_t("menu.shortcut", "创建桌面快捷方式"), self.install_shortcut)
-            separator()
-            add(_t("menu.data", "打开数据目录"), self.open_data_dir)
-            add(_t("menu.exit", "退出宠物"), self.quit, "danger")
-            self._menu_items = items
-            ui = style()
-            colors = ui_tokens.theme(ui).colors
-            menu.configure(
-                bg=colors["surface_inner"],
-                fg=colors["text_inner"],
-                activebackground=colors["accent_fill"],
-                activeforeground=colors["accent_text"],
-                font=ui["font_ui"],
-                bd=0,
-                relief="flat",
-            )
-        except tk.TclError:
-            return
-
-    def _dismiss_context_menu(self, _event=None, *, restore_focus: bool = True) -> None:
-        popup = getattr(self, "_context_menu", None)
-        self._context_menu = None
-        if popup is not None:
-            try:
-                focused = popup.focus_displayof()
-                return_to = popup._previous_focus if focused is not None and focused.winfo_toplevel() == popup else None
-                popup.destroy()
-                if restore_focus and return_to is not None and not getattr(self, "_closing", False):
-                    self.root.after_idle(lambda: return_to.focus_force() if return_to.winfo_exists() else None)
-            except tk.TclError:
-                pass
-        if popup is not None and not getattr(self, "_closing", False) and not getattr(self, "pinned", False):
-            try:
-                self._schedule_collapse()
-            except (AttributeError, tk.TclError):
-                pass
+    def _dismiss_context_menu(self, _event=None, *, restore_focus: bool=True) -> None:
+        return context_menu.dismiss_context_menu(self, _event, restore_focus=restore_focus)
 
     def _show_context_menu(self, x: int, y: int) -> bool:
-        if not getattr(self, "_menu_items", None) or not hasattr(getattr(self, "root", None), "winfo_screenwidth"):
-            return False
-        self._dismiss_context_menu()
-        skin = ui_tokens.theme(style())
-        colors = skin.colors
-        popup = tk.Toplevel(self.root)
-        popup._previous_focus = self.root.focus_get() or self.canvas
-        self._context_menu = popup
-        popup.withdraw()
-        popup.overrideredirect(True)
-        popup.attributes("-topmost", True)
-        shell = tk.Frame(popup, bg=colors["surface_inner"], highlightbackground=colors["outline"], highlightthickness=1)
-        shell.pack(fill="both", expand=True)
-        header = tk.Frame(shell, bg=colors["surface"])
-        header.pack(fill="x")
-        logo = self._skin_icon_photo(self.skin_id, 28)
-        tk.Label(header, image=logo or "", bg=colors["surface"]).pack(side="left", padx=8, pady=4)
-        tk.Label(header, text=tr(self.language, "menu.title", "宠物菜单"), bg=colors["surface"],
-                 fg=colors["text_strong"], font=skin.font("title"), anchor="w").pack(side="left", fill="x", expand=True)
-        area = window_geometry.work_area(popup, x, y)
-        viewport, body = ui_kit.scrollable(shell, popup, skin, width=240, height=1, background=colors["surface_inner"])
-        buttons = []
-
-        def run(command) -> None:
-            self._dismiss_context_menu(restore_focus=False)
-            command()
-
-        for kind, label, command, role in self._menu_items:
-            if kind == "separator":
-                tk.Frame(body, height=1, bg=colors["outline"]).pack(fill="x", padx=8, pady=4)
-                continue
-            button = ui_kit.settings_button(body, skin, label, lambda action=command: run(action),
-                                            primary=role == "primary", danger=role == "danger",
-                                            anchor="w", justify="left", wraplength=max(72, min(216, area.width - 56)))
-            button.pack(fill="x", padx=4, pady=1)
-            buttons.append(button)
-        popup.bind("<Escape>", self._dismiss_context_menu)
-        def dismiss_without_focus():
-            if self._context_menu is popup and popup.focus_get() is None:
-                self._dismiss_context_menu()
-
-        popup.bind("<FocusOut>", lambda _e=None: popup.after(80, dismiss_without_focus))
-        popup.update_idletasks()
-        viewport.configure(height=max(1, min(body.winfo_reqheight(), area.height - header.winfo_reqheight() - 2)))
-        popup.update_idletasks()
-        width, height, px, py = area.fit(x, y, popup.winfo_reqwidth(), popup.winfo_reqheight())
-        popup.geometry(window_geometry.geometry(width, height, px, py))
-        popup.deiconify()
-        popup.lift()
-        if buttons:
-            buttons[0].focus_force()
-        return True
+        return context_menu.show_context_menu(self, x, y)
 
     def _toggle_timer(self) -> None:
         self._note_activity()
@@ -3095,97 +2905,17 @@ class UsagePet:
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _themed_dialog(self, title: str, *, parent=None, urgent: bool = False):
-        ui = style()
-        skin = ui_tokens.theme(ui)
-        colors = skin.colors
-        owner = parent or self.root
-        previous_focus = owner.focus_get()
-        dlg = tk.Toplevel(owner)
-        dlg.withdraw()
-        dlg.title(title)
-        dlg.attributes("-topmost", True)
-        dlg.resizable(False, False)
-        self._apply_app_icon(dlg)
-        content = self._themed_window_frame(dlg, title, urgent=urgent, portrait=self._skin_icon_photo(self.skin_id, 28))
-        card = tk.Frame(content, bg=colors["surface_inner"], highlightbackground=colors["outline"], highlightthickness=1)
-        card.pack(fill="both", expand=True, padx=12, pady=12)
-        viewport, page = ui_kit.scrollable(card, dlg, skin, width=332, height=1, background=colors["surface_inner"])
-        body = tk.Frame(page, bg=colors["surface_inner"])
-        body.pack(fill="x", padx=12, pady=12)
-        dlg._dialog_scroll = viewport, page
+    def _themed_dialog(self, title: str, *, parent=None, urgent: bool=False):
+        return dialogs.themed_dialog(self, title, parent=parent, urgent=urgent)
 
-        def dismiss(_event=None):
-            active = dlg.focus_displayof()
-            was_active = active is not None and active.winfo_toplevel() == dlg
-            dlg.destroy()
-            if was_active and previous_focus is not None:
-                owner.after_idle(lambda: previous_focus.focus_force() if previous_focus.winfo_exists() else None)
-
-        dlg._dismiss_notice = dismiss
-        dlg._theme_close_action = dismiss
-        dlg.protocol("WM_DELETE_WINDOW", dismiss)
-        return dlg, body, skin
-
-    def _themed_dialog_button(self, parent: tk.Frame, text: str, command, *, primary: bool = False, danger: bool = False) -> tk.Button:
-        return ui_kit.settings_button(parent, ui_tokens.theme(style()), text, command, primary=primary, danger=danger)
+    def _themed_dialog_button(self, parent: tk.Frame, text: str, command, *, primary: bool=False, danger: bool=False) -> tk.Button:
+        return dialogs.themed_dialog_button(self, parent, text, command, primary=primary, danger=danger)
 
     def _show_alarm_banner(self) -> None:
-        if getattr(self, "_closing", False):
-            return
-        existing = getattr(self, "_alarm_dlg", None)
-        if existing is not None:
-            try:
-                if existing.winfo_exists():
-                    existing.lift()
-                    existing.attributes("-topmost", True)
-                    return
-            except tk.TclError:
-                pass
-        title = tr(self.language, "timer.done", "时间到")
-        dlg, body, skin = self._themed_dialog(title, urgent=True)
-        tk.Label(
-            body,
-            text=tr(self.language, "timer.done_body", "倒计时结束"),
-            bg=skin.colors["surface_inner"],
-            fg=skin.colors["danger_inner"],
-            font=skin.font("title"),
-        ).pack(padx=22, pady=(16, 4))
-        tk.Label(
-            body,
-            text=tr(self.language, "timer.done_hint", "点「关掉」或闹钟上的开始按钮即可停止。"),
-            bg=skin.colors["surface_inner"],
-            fg=skin.colors["text_inner"],
-            font=skin.font("body"),
-            wraplength=260,
-            justify="left",
-        ).pack(padx=22, pady=(0, 10))
-        def close(_event=None) -> None:
-            self._dismiss_alarm_banner()
-            if clock_module.normalize_clock_state(getattr(self, "clock_state", {})).get("timer_ringing"):
-                self._toggle_timer()
-
-        dlg._theme_close_action = close
-        btn = self._themed_dialog_button(body, tr(self.language, "timer.stop", "关掉"), close, danger=True)
-        btn.pack(fill="x", pady=(4, 0))
-        dlg.bind("<Return>", close)
-        dlg.bind("<Escape>", close)
-        dlg.protocol("WM_DELETE_WINDOW", close)
-        self._place_themed_window(dlg, self.root)
-        self._alarm_dlg = dlg
-        dlg.after(12000, lambda: close() if dlg.winfo_exists() else None)
+        return dialogs.show_alarm_banner(self)
 
     def _dismiss_alarm_banner(self) -> None:
-        dlg = getattr(self, "_alarm_dlg", None)
-        self._alarm_dlg = None
-        self._alarm_pulses = 0
-        if dlg is None:
-            return
-        try:
-            if dlg.winfo_exists():
-                dlg._dismiss_notice()
-        except tk.TclError:
-            return
+        return dialogs.dismiss_alarm_banner(self)
 
     def _set_timer_mode(self, mode: str) -> None:
         self._note_activity()
@@ -3237,100 +2967,11 @@ class UsagePet:
         self._apply_layout()
         self.draw()
 
-    def _themed_window_frame(self, win: tk.Toplevel, title: str, *, urgent: bool = False, portrait=None) -> tk.Frame:
-        """Install draggable custom chrome derived from the active quota bubble."""
-        ui = style()
-        bubble = ui["bubble_fill"]
-        outline = ui["bubble_outline"]
-        accent = (ui.get("bar_low") or ui["accent"]) if urgent else ui["accent"]
-        title_fg = ui.get("pct") or ui["settings_text"]
-        mark_fg = "#ffffff" if urgent or ui.get("decoration") != "circuit" else "#10243A"
-        mark = "!" if urgent else ("⌁" if ui.get("decoration") == "circuit" else ("♥" if ui.get("decoration") == "bow" else "◆"))
-        win.overrideredirect(True)
-        win.configure(bg=outline)
-        border = tk.Frame(win, bg=ui["settings_bg"], highlightbackground=outline, highlightcolor=outline, highlightthickness=1, bd=0)
-        border.pack(fill="both", expand=True, padx=1, pady=1)
-        titlebar = tk.Frame(border, bg=bubble, cursor="fleur")
-        titlebar.pack(fill="x")
-        if urgent:
-            mark_label = tk.Label(titlebar, text=mark, bg=accent, fg=ui_tokens.legible(mark_fg, accent),
-                                  font=(ui["font_title"][0], 12, "bold"), padx=10, pady=7, cursor="fleur")
-            mark_label.pack(side="left", fill="y")
-        elif portrait is not None:
-            mark_label = tk.Label(titlebar, image=portrait, bg=bubble, bd=0, cursor="fleur")
-            mark_label.pack(side="left", padx=(8, 0), pady=4)
-        else:
-            mark_label = self._theme_decoration_mark(titlebar, ui, bg=bubble, cursor="fleur")
-            mark_label.pack(side="left", padx=(6, 0), pady=2)
-        chrome_skin = ui_tokens.theme(ui)
-        settings_skin = chrome_skin if portrait is not None else None
-        title_font = settings_skin.font("title") if settings_skin is not None else ui["font_title"]
-        title_ink = settings_skin.colors["text_strong"] if settings_skin is not None else title_fg
-        title_label = tk.Label(titlebar, text=title, bg=bubble, fg=title_ink, font=title_font, anchor="w", padx=8, pady=8, cursor="fleur")
-        title_label.pack(side="left", fill="x", expand=True)
-        close = tk.Button(
-            titlebar,
-            text="×",
-            command=lambda: getattr(win, "_theme_close_action", win.destroy)(),
-            bg=bubble,
-            fg=chrome_skin.colors["text_muted"],
-            activebackground=chrome_skin.colors["surface_inner"],
-            activeforeground=chrome_skin.colors["text_strong_inner"],
-            font=settings_skin.font("title") if settings_skin is not None else (ui["font_title"][0], 13, "bold"),
-            relief="flat",
-            bd=0,
-            highlightthickness=2,
-            highlightcolor=chrome_skin.colors["text_strong"],
-            highlightbackground=bubble,
-            takefocus=True,
-            padx=12,
-            pady=4,
-            cursor="hand2",
-        )
-        close.pack(side="right", fill="y")
-        tk.Frame(border, height=2, bg=accent).pack(fill="x")
-        content = tk.Frame(border, bg=ui["settings_bg"])
-        content.pack(fill="both", expand=True)
-        win._theme_close_action = win.destroy
-        drag = {"x": 0, "y": 0}
-
-        def start(event) -> None:
-            drag["x"], drag["y"] = event.x_root - win.winfo_x(), event.y_root - win.winfo_y()
-
-        def move(event) -> None:
-            area = window_geometry.work_area(win, event.x_root, event.y_root)
-            fitted = area.fit(event.x_root - drag["x"], event.y_root - drag["y"],
-                              win.winfo_reqwidth(), win.winfo_reqheight())
-            win.geometry(window_geometry.geometry(*fitted))
-
-        for widget in (titlebar, mark_label, title_label):
-            widget.bind("<ButtonPress-1>", start)
-            widget.bind("<B1-Motion>", move)
-        win.bind("<Escape>", lambda _e: getattr(win, "_theme_close_action", win.destroy)())
-        return content
+    def _themed_window_frame(self, win: tk.Toplevel, title: str, *, urgent: bool=False, portrait=None) -> tk.Frame:
+        return dialogs.themed_window_frame(self, win, title, urgent=urgent, portrait=portrait)
 
     def _place_themed_window(self, win: tk.Toplevel, parent=None, *, position=None, take_focus=True) -> None:
-        try:
-            win.update_idletasks()
-            owner = parent or self._front_parent()
-            owner_x, owner_y = owner.winfo_rootx(), owner.winfo_rooty()
-            area_point = position or (owner_x + owner.winfo_width() // 2, owner_y + owner.winfo_height() // 2)
-            area = window_geometry.work_area(win, *area_point)
-            if hasattr(win, "_dialog_scroll"):
-                viewport, page = win._dialog_scroll
-                chrome = win.winfo_reqheight() - viewport.winfo_reqheight()
-                viewport.configure(height=max(1, min(page.winfo_reqheight(), area.height - chrome - 8)))
-                win.update_idletasks()
-            width, height = win.winfo_reqwidth(), win.winfo_reqheight()
-            x, y = position or (owner_x + max(12, (owner.winfo_width() - width) // 2), owner_y + 48)
-            win.geometry(window_geometry.geometry(*area.fit(x, y, width, height)))
-            win.deiconify()
-            win.lift()
-            win.attributes("-topmost", True)
-            if take_focus:
-                win.focus_force()
-        except tk.TclError:
-            pass
+        return dialogs.place_themed_window(self, win, parent, position=position, take_focus=take_focus)
 
     def _settings_is_open(self) -> bool:
         settings = getattr(self, "_settings", None)
@@ -3729,70 +3370,10 @@ class UsagePet:
         self._toast(text)
 
     def _toast(self, text: str) -> None:
-        title = tr(self.language, "generic.notice", "提示")
-        parent = self._front_parent()
-        dlg, body, skin = self._themed_dialog(title, parent=parent)
-        message = tk.Label(
-            body,
-            text=text,
-            bg=skin.colors["surface_inner"],
-            fg=skin.colors["text_inner"],
-            font=skin.font("body"),
-            wraplength=280,
-            justify="left",
-        )
-        message.pack(fill="x", pady=(0, 12))
-        message.bind("<Configure>", lambda event: message.configure(wraplength=max(1, event.width - 4)))
-        btn = self._themed_dialog_button(body, tr(self.language, "generic.ok", "好"), dlg._dismiss_notice, primary=True)
-        btn.pack(fill="x")
-        dlg.bind("<Return>", dlg._dismiss_notice)
-        dlg.transient(parent)
-        self._place_themed_window(dlg, parent)
+        return dialogs.toast(self, text)
 
     def _confirm_purge(self) -> None:
-        remove_program = validated_self_delete_dir() is not None
-        parent = self._settings if self._settings is not None and self._settings.winfo_exists() else self.root
-        title = tr(self.language, "purge.title", "清除本机数据")
-        dlg, body, skin = self._themed_dialog(title, parent=parent, urgent=True)
-        message = tk.Label(
-            body,
-            text=tr(self.language, "purge.body_portable" if remove_program else "purge.body_source", (
-                "将删除自启、桌面快捷方式、额度快照和本地用量数据，然后退出宠物。\n"
-                "不会动 Grok / Cursor / Codex / Claude 的登录。\n"
-                + (
-                    "退出后会自动删除整个便携程序文件夹。"
-                    if remove_program
-                    else "源码 clone 或未验证目录请自行删除。"
-                )
-            )),
-            bg=skin.colors["surface_inner"],
-            fg=skin.colors["text_inner"],
-            font=skin.font("body"),
-            wraplength=300,
-            justify="left",
-        )
-        message.pack(fill="x", pady=(0, 14))
-        message.bind("<Configure>", lambda event: message.configure(wraplength=max(1, event.width - 4)))
-        row = tk.Frame(body, bg=skin.colors["surface_inner"])
-        row.pack(fill="x")
-
-        def cancel() -> None:
-            dlg._dismiss_notice()
-
-        def confirm() -> None:
-            dlg.destroy()
-            self._run_purge()
-
-        dlg._theme_close_action = cancel
-        cancel_button = self._themed_dialog_button(row, tr(self.language, "generic.cancel", "取消"), cancel)
-        cancel_button.pack(fill="x", pady=(0, 8))
-        confirm_text = tr(self.language, "purge.full", "完整卸载并退出") if remove_program else tr(self.language, "purge.clear", "清除并退出")
-        self._themed_dialog_button(row, confirm_text, confirm, danger=True).pack(fill="x")
-        dlg.bind("<Escape>", lambda _e: cancel())
-        dlg.transient(parent)
-        self._place_themed_window(dlg, parent)
-        dlg.grab_set()
-        cancel_button.focus_force()
+        return dialogs.confirm_purge(self)
 
     def _run_purge(self) -> None:
         if hasattr(self, "_usage"):
