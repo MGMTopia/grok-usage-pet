@@ -38,6 +38,11 @@ import info_modules
 import quota_panel
 import clock_module
 import clock_panel
+import pet_runtime
+import settings_window
+import dialogs
+import context_menu
+import pet_motion
 import ui_kit
 import ui_tokens
 import usage_budget
@@ -82,10 +87,7 @@ DEFAULT_SKIN_ID = "crt-crab"
 DEFAULT_THEME_PRESET = "soft"
 ASSETS = LEGACY_ASSETS
 SPRITE_EDGE_MODE = "matte-free"
-HOOK_FILE = fu.grok_home() / "hooks" / "usage-pet.json"
-CURSOR_HOOK_FILE = Path.home() / ".cursor" / "hooks.json"
 CURSOR_HOOK_MARKER = cursor_hooks.MARKER
-GROK_HOOK_MARKER = "grok-usage-pet"
 BG = "#1b1b1f"
 CHROMA = "#ff00ff"
 CHROMA_RGB = (255, 0, 255)
@@ -839,41 +841,13 @@ def canvas_round_rect(canvas: tk.Canvas, x1: float, y1: float, x2: float, y2: fl
     return canvas.create_polygon(points, smooth=True, splinesteps=20, **kwargs)
 
 
-def pid_running(pid: int) -> bool:
-    if pid <= 0:
-        return False
-    if os.name == "nt":
-        try:
-            import ctypes
-            from ctypes import wintypes
-
-            handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
-            if not handle:
-                return False
-            try:
-                buf = ctypes.create_unicode_buffer(260)
-                size = wintypes.DWORD(260)
-                ok = ctypes.windll.kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size))
-                name = buf.value.lower() if ok else ""
-            finally:
-                ctypes.windll.kernel32.CloseHandle(handle)
-            return "python" in name or "grokusagepet" in name
-        except Exception:
-            return False
-    try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
-        return False
-
-
 def claim_singleton() -> bool:
     if LOCK_FILE.exists():
         try:
             old = int(LOCK_FILE.read_text(encoding="utf-8").strip() or "0")
         except (OSError, ValueError):
             old = 0
-        if old and old != os.getpid() and pid_running(old):
+        if old and old != os.getpid() and pet_runtime.pid_running(old):
             RAISE_FILE.write_text("1", encoding="utf-8")
             return False
     LOCK_FILE.write_text(str(os.getpid()), encoding="utf-8")
@@ -881,17 +855,7 @@ def claim_singleton() -> bool:
 
 
 def load_state() -> dict:
-    raw: dict = {}
-    if STATE_FILE.exists():
-        try:
-            loaded = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            # ValueError also covers UnicodeDecodeError from a half-written or
-            # binary file; a broken settings file must never stop the pet starting.
-            loaded = {}
-        if isinstance(loaded, dict):
-            raw = loaded
-    return normalize_state(raw)
+    return pet_runtime.read_state(STATE_FILE)
 
 
 def save_state(data: dict) -> None:
@@ -1048,159 +1012,43 @@ def load_atlas_frames() -> dict[str, list]:
     return frames
 
 
-CREATE_NO_WINDOW = 0x08000000
-DETACHED_PROCESS = 0x00000008
-CREATE_NEW_PROCESS_GROUP = 0x00000200
-
-
-def spawn_kwargs() -> dict:
-    kwargs: dict = {
-        "stdin": subprocess.DEVNULL,
-        "stdout": subprocess.DEVNULL,
-        "stderr": subprocess.DEVNULL,
-        "close_fds": True,
-        "cwd": str(fu.install_dir()),
-    }
-    if os.name == "nt":
-        kwargs["creationflags"] = (
-            CREATE_NO_WINDOW
-            | DETACHED_PROCESS
-            | CREATE_NEW_PROCESS_GROUP
-            | 0x01000000  # CREATE_BREAKAWAY_FROM_JOB
-        )
-    else:
-        kwargs["start_new_session"] = True
-    return kwargs
-
-
-def gui_command() -> tuple[str, list[str]]:
-    if fu.is_frozen():
-        exe = str(Path(sys.executable).resolve())
-        return exe, [exe]
-    python = Path(sys.executable)
-    if os.name == "nt":
-        pythonw = python.with_name("pythonw.exe")
-        if pythonw.exists():
-            python = pythonw
-    script = str((fu.resource_dir() / "pet.py").resolve())
-    return str(python), [str(python), script]
-
-
-def hook_command() -> str:
-    _target, args = gui_command()
-    parts = args + ["--hook"]
-    if os.name == "nt":
-        return " ".join(f'"{part}"' for part in parts)
-    return " ".join(shlex.quote(part) for part in parts)
-
-
-def launch_task_name() -> str:
-    return "GrokUsagePetKawaiiLaunch" if fu.pack_id() == "kawaii" else "GrokUsagePetLaunch"
-
-
 def watch_task_name() -> str:
     return "GrokUsagePetKawaiiWatch" if fu.pack_id() == "kawaii" else "GrokUsagePetWatch"
 
 
-def launch_detached() -> None:
-    import watch_apps
-
-    procs = watch_apps.running_procs()
-    if not watch_apps.allow_autostart(procs):
-        return
-    watch_apps.clear_dismissed()
-    if os.name == "nt":
-        flags = CREATE_NO_WINDOW
-        ran = subprocess.run(
-            ["schtasks", "/Run", "/TN", launch_task_name()],
-            capture_output=True,
-            creationflags=flags,
-        )
-        if ran.returncode == 0:
-            return
-    _target, args = gui_command()
-    subprocess.Popen(args, **spawn_kwargs())
-
-
-def launcher_bat() -> Path | None:
-    if os.name != "nt":
-        return None
-    bat = fu.install_dir() / "start_pet.bat"
-    return bat if bat.exists() else None
-
-
 def install_hook() -> Path:
-    HOOK_FILE.parent.mkdir(parents=True, exist_ok=True)
-    command = str(launcher_bat().resolve()) if launcher_bat() else hook_command()
-    payload = _grok_hook_payload(command)
-    if HOOK_FILE.exists():
+    pet_runtime.HOOK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    command = str(pet_runtime.launcher_bat().resolve()) if pet_runtime.launcher_bat() else pet_runtime.hook_command()
+    payload = pet_runtime._grok_hook_payload(command)
+    if pet_runtime.HOOK_FILE.exists():
         try:
-            existing = json.loads(HOOK_FILE.read_text(encoding="utf-8"))
+            existing = json.loads(pet_runtime.HOOK_FILE.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise RuntimeError("Grok hook 配置无法读取，未作修改") from exc
-        if not _is_our_grok_hook_payload(existing, command):
+        if not pet_runtime._is_our_grok_hook_payload(existing, command):
             raise RuntimeError("Grok hook 路径已被其他配置使用，未作修改")
-    write_text_atomic(HOOK_FILE, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
-    return HOOK_FILE
-
-
-def _grok_hook_payload(command: str) -> dict:
-    return {
-        "managedBy": GROK_HOOK_MARKER,
-        "hooks": {
-            "SessionStart": [
-                {
-                    "hooks": [
-                        {
-                            "type": "command",
-                            "command": command,
-                            "timeout": 15,
-                        }
-                    ],
-                }
-            ]
-        }
-    }
-
-
-def _is_our_grok_hook_payload(payload: object, command: str | None = None) -> bool:
-    if not isinstance(payload, dict):
-        return False
-    if command is None:
-        command = str(launcher_bat().resolve()) if launcher_bat() else hook_command()
-    expected = _grok_hook_payload(command)
-    if payload == expected:
-        return True
-    legacy = dict(expected)
-    legacy.pop("managedBy", None)
-    return payload == legacy
+    write_text_atomic(pet_runtime.HOOK_FILE, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    return pet_runtime.HOOK_FILE
 
 
 def uninstall_hook() -> None:
-    if not HOOK_FILE.exists():
+    if not pet_runtime.HOOK_FILE.exists():
         return
     try:
-        payload = json.loads(HOOK_FILE.read_text(encoding="utf-8"))
+        payload = json.loads(pet_runtime.HOOK_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise RuntimeError("Grok hook 配置无法读取，未作修改") from exc
-    if not _is_our_grok_hook_payload(payload):
+    if not pet_runtime._is_our_grok_hook_payload(payload):
         raise RuntimeError("Grok hook 不属于本程序，未作修改")
-    HOOK_FILE.unlink()
-
-
-def cursor_hook_command() -> str:
-    bat = launcher_bat()
-    if bat is not None:
-        return str(bat.resolve())
-    return hook_command()
+    pet_runtime.HOOK_FILE.unlink()
 
 
 def _is_our_cursor_hook(entry: object) -> bool:
-    return cursor_hooks.is_managed_entry(entry, cursor_hook_command())
+    return cursor_hooks.is_managed_entry(entry, pet_runtime.cursor_hook_command())
 
 
 def install_cursor_hook() -> Path:
-    return cursor_hooks.install(CURSOR_HOOK_FILE, cursor_hook_command())
+    return cursor_hooks.install(pet_runtime.CURSOR_HOOK_FILE, pet_runtime.cursor_hook_command())
 
 
 def sync_watcher() -> None:
@@ -1212,7 +1060,7 @@ def sync_watcher() -> None:
     action = "Enable" if any_autostart_on() else "Disable"
     kwargs = {}
     if os.name == "nt":
-        kwargs["creationflags"] = CREATE_NO_WINDOW
+        kwargs["creationflags"] = pet_runtime.CREATE_NO_WINDOW
     subprocess.run(
         [
             "powershell",
@@ -1230,21 +1078,15 @@ def sync_watcher() -> None:
 
 
 def grok_autostart_on() -> bool:
-    if not HOOK_FILE.exists():
-        return False
-    try:
-        return _is_our_grok_hook_payload(json.loads(HOOK_FILE.read_text(encoding="utf-8")))
-    except (OSError, ValueError):
-        return False
+    return pet_runtime.grok_autostart_on()
 
 
 def cursor_autostart_on() -> bool:
-    return cursor_hooks.is_enabled(CURSOR_HOOK_FILE, cursor_hook_command())
+    return pet_runtime.cursor_autostart_on()
 
 
 def _desktop_autostart_on(kind: str) -> bool:
-    system = load_state().get("system") or {}
-    return bool(system.get(f"autostart_{kind}"))
+    return pet_runtime.desktop_autostart_on(kind, load_state())
 
 
 def chatgpt_autostart_on() -> bool:
@@ -1268,7 +1110,7 @@ def set_desktop_autostart(kind: str, enabled: bool) -> None:
 
 def _managed_hook_commands(payload: object) -> list[str]:
     """Commands in a Grok hook file that this program wrote, under any path."""
-    if not isinstance(payload, dict) or payload.get("managedBy") != GROK_HOOK_MARKER:
+    if not isinstance(payload, dict) or payload.get("managedBy") != pet_runtime.GROK_HOOK_MARKER:
         return []
     try:
         return [hook["command"] for entry in payload["hooks"]["SessionStart"] for hook in entry["hooks"]]
@@ -1288,26 +1130,26 @@ def refresh_managed_hooks() -> list[str]:
         return []
     changed = []
     try:
-        payload = json.loads(HOOK_FILE.read_text(encoding="utf-8")) if HOOK_FILE.exists() else None
-        current = cursor_hook_command()
+        payload = json.loads(pet_runtime.HOOK_FILE.read_text(encoding="utf-8")) if pet_runtime.HOOK_FILE.exists() else None
+        current = pet_runtime.cursor_hook_command()
         commands = _managed_hook_commands(payload)
         if commands and commands != [current]:
-            write_text_atomic(HOOK_FILE, json.dumps(_grok_hook_payload(current), ensure_ascii=False, indent=2) + "\n")
+            write_text_atomic(pet_runtime.HOOK_FILE, json.dumps(pet_runtime._grok_hook_payload(current), ensure_ascii=False, indent=2) + "\n")
             changed.append("grok")
     except (OSError, ValueError, RuntimeError):
         pass
     try:
-        if CURSOR_HOOK_FILE.exists():
-            _payload, _hooks, session = cursor_hooks.load_config(CURSOR_HOOK_FILE)
+        if pet_runtime.CURSOR_HOOK_FILE.exists():
+            _payload, _hooks, session = cursor_hooks.load_config(pet_runtime.CURSOR_HOOK_FILE)
             ours = [entry for entry in session if isinstance(entry, dict) and entry.get("managedBy") == cursor_hooks.MARKER]
-            if ours and any(entry.get("command") != cursor_hook_command() for entry in ours):
+            if ours and any(entry.get("command") != pet_runtime.cursor_hook_command() for entry in ours):
                 install_cursor_hook()
                 changed.append("cursor")
-            _payload, _hooks, stop = cursor_hooks.load_config(CURSOR_HOOK_FILE, "stop")
+            _payload, _hooks, stop = cursor_hooks.load_config(pet_runtime.CURSOR_HOOK_FILE, "stop")
             if any(isinstance(entry, dict) and entry.get("managedBy") == cursor_hooks.USAGE_MARKER for entry in stop):
                 # Cursor's stop event carries no token counts, so the usage
                 # hook only started this program for nothing on every turn.
-                cursor_hooks.set_usage_hook(CURSOR_HOOK_FILE, None)
+                cursor_hooks.set_usage_hook(pet_runtime.CURSOR_HOOK_FILE, None)
                 changed.append("cursor-usage")
     except (OSError, ValueError, RuntimeError):
         pass
@@ -1315,9 +1157,9 @@ def refresh_managed_hooks() -> list[str]:
 
 
 def uninstall_cursor_hook(*, all_hooks: bool = False) -> None:
-    cursor_hooks.uninstall(CURSOR_HOOK_FILE, cursor_hook_command())
+    cursor_hooks.uninstall(pet_runtime.CURSOR_HOOK_FILE, pet_runtime.cursor_hook_command())
     if all_hooks:
-        cursor_hooks.set_usage_hook(CURSOR_HOOK_FILE, None)
+        cursor_hooks.set_usage_hook(pet_runtime.CURSOR_HOOK_FILE, None)
 
 
 APP_TASK_NAMES = (
@@ -1421,7 +1263,7 @@ def remove_scheduled_tasks() -> tuple[list[str], list[str]]:
             text=True,
             encoding="utf-8",
             errors="ignore",
-            creationflags=CREATE_NO_WINDOW,
+            creationflags=pet_runtime.CREATE_NO_WINDOW,
             timeout=30,
             env=env,
         )
@@ -1493,7 +1335,7 @@ def stop_app_processes() -> list[str]:
         text=True,
         encoding="utf-8",
         errors="ignore",
-        creationflags=CREATE_NO_WINDOW,
+        creationflags=pet_runtime.CREATE_NO_WINDOW,
         timeout=30,
         env=env,
     )
@@ -1676,7 +1518,7 @@ def schedule_self_delete(wait_pid: int | None = None) -> bool:
         subprocess.Popen(
             ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_path)],
             close_fds=True,
-            creationflags=DETACHED_PROCESS | CREATE_NO_WINDOW,
+            creationflags=pet_runtime.DETACHED_PROCESS | pet_runtime.CREATE_NO_WINDOW,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -1825,7 +1667,7 @@ def _shortcut_icon_path() -> Path | None:
 
 
 def desktop_shortcut_spec(*, desktop: Path | None = None) -> dict[str, object]:
-    target, args = gui_command()
+    target, args = pet_runtime.gui_command()
     folder = desktop if desktop is not None else desktop_dir()
     if os.name == "nt":
         name = "Grok额度宠物-可爱版.lnk" if fu.pack_id() == "kawaii" else "AI Quota Pet.lnk"
@@ -1994,7 +1836,7 @@ def create_desktop_shortcut() -> Path:
             if fallback.is_file():
                 return fallback
         raise RuntimeError(_shortcut_block_message(errors))
-    quoted = " ".join(shlex.quote(part) for part in gui_command()[1])
+    quoted = " ".join(shlex.quote(part) for part in pet_runtime.gui_command()[1])
     name.write_text(
         "#!/bin/bash\n"
         f"cd {shlex.quote(str(fu.install_dir()))}\n"
@@ -2191,72 +2033,7 @@ class UsagePet:
         self.root.after(12_000, self._auto_check_update)
 
     def _show_first_run(self, choices=None) -> None:
-        defaults = {
-            "quota": quota_sources_enabled(self.enabled),
-            "usage": self.usage_state["enabled"],
-            "clock": any(self.clock_enabled.values()),
-        }
-        lang = self.language
-        title = tr(lang, "first_run.title", "设置桌面宠物")
-        dlg, body, skin = self._themed_dialog(title)
-        self._onboarding_dialog = dlg
-        colors = skin.colors
-        bg = colors["surface_inner"]
-        detected = first_run.detected_tools()
-        detection = (tr(lang, "first_run.detected", "本机检测到：{tools}", tools=", ".join(detected))
-                     if detected else tr(lang, "first_run.no_tools", "未检测到支持的工具，仍可选择显示的板块。"))
-        for message in (detection, tr(lang, "first_run.choose", "选择桌宠要显示的板块。")):
-            label = tk.Label(body, text=message, bg=bg, fg=colors["text_inner"], font=skin.font("body"),
-                             justify="left", anchor="w", wraplength=280)
-            label.pack(fill="x", pady=(0, 8))
-            label.bind("<Configure>", lambda event, widget=label: widget.configure(wraplength=max(1, event.width - 4)))
-
-        def set_language(selected: str) -> None:
-            if selected != self.language:
-                self.language = selected
-                next_choices = {key: var.get() for key, var in variables.items()}
-                dlg.destroy()
-                self._show_first_run(next_choices)
-
-        languages = [(key, LANGUAGE_NAMES[key]) for key in SUPPORTED_LANGUAGES]
-        ui_kit.settings_select(body, skin, lang, languages, set_language).pack(fill="x", pady=(0, 8))
-        variables = {}
-        for key, label in (
-            ("quota", "额度 · 使用现有登录并联网查询"),
-            ("usage", "Token 用量 · 读取本机用量记录"),
-            ("clock", "时钟 · 显示时间和计时工具"),
-        ):
-            var = tk.BooleanVar(dlg, value=(choices or defaults)[key])
-            variables[key] = var
-            ui_kit.settings_switch(body, skin, tr(lang, f"first_run.{key}", label), var, lambda: None,
-                                   round_rect=canvas_round_rect)
-
-        def finish(apply: bool) -> None:
-            if not self._onboarding_pending:
-                return
-            if apply:
-                if not variables["quota"].get():
-                    self.enabled.update(dict.fromkeys(self.enabled, False))
-                if not variables["clock"].get():
-                    self.clock_enabled.update(dict.fromkeys(self.clock_enabled, False))
-                self.usage_state["enabled"] = variables["usage"].get()
-            self.persist()
-            self._onboarding_pending = False
-            dlg.destroy()
-            self._rebuild_menu()
-            self._apply_layout()
-            self.draw()
-            self._start_panel_refreshes()
-
-        ui_kit.settings_button(body, skin, tr(lang, "first_run.apply", "应用选择"),
-                               lambda: finish(True), primary=True).pack(fill="x", pady=(8, 4))
-        skip = ui_kit.settings_button(body, skin, tr(lang, "first_run.skip", "保留默认设置"), lambda: finish(False))
-        skip.pack(fill="x")
-        dlg._theme_close_action = lambda: finish(False)
-        dlg.protocol("WM_DELETE_WINDOW", dlg._theme_close_action)
-        self._place_themed_window(dlg, self.root)
-        dlg.grab_set()
-        skip.focus_force()
+        return dialogs.show_first_run(self, choices)
 
     def _arm_hover(self) -> None:
         self._hover_armed = True
@@ -2503,180 +2280,31 @@ class UsagePet:
             self._layout_busy = False
 
     def _load_sprites(self) -> None:
-        if ImageTk is None:
-            return
-        cached = self._skin_frame_cache.get(self.skin_id)
-        if cached is not None:
-            anims, looks = cached
-            self._anims = anims
-            self._looks = looks
-            return
-        loaded = load_atlas_frames()
-        self._looks = list(loaded.pop("_looks", []))
-        self._anims = loaded
-        if self._anims:
-            self._skin_frame_cache[self.skin_id] = (self._anims, self._looks)
-            return
-        for key, name in (
-            ("idle", "pet_idle.png"),
-            ("happy", "pet_happy.png"),
-            ("low", "pet_low.png"),
-        ):
-            photo = load_sprite(name, SPRITE_H)
-            if photo is not None:
-                self._photos[key] = photo
+        return pet_motion.load_sprites(self)
 
     def mood(self) -> str:
-        remaining = self._remainings()
-        if not remaining:
-            return "idle"
-        worst = min(remaining)
-        if worst < 20:
-            return "low"
-        if worst >= 55:
-            return "happy"
-        return "idle"
+        return pet_motion.mood(self)
 
     def _note_activity(self) -> None:
-        self._last_activity = time.monotonic()
+        return pet_motion.note_activity(self)
 
     def _maybe_idle_wave(self, now: float) -> None:
-        if self._drag or self._oneshot or self._closing:
-            return
-        if not idle_wave_due(self._last_activity, now):
-            return
-        self._play_oneshot("waving")
-        self._last_activity = now
+        return pet_motion.maybe_idle_wave(self, now)
 
-    def _play_oneshot(self, name: str, *, reverse: bool = False) -> None:
-        if name not in self._anims:
-            return
-        self._oneshot = name
-        self._reverse_oneshot = reverse
-        if self._anim == name:
-            self._frame = 0
-            self._frame_acc = 0.0
+    def _play_oneshot(self, name: str, *, reverse: bool=False) -> None:
+        return pet_motion.play_oneshot(self, name, reverse=reverse)
 
     def _play_module_reaction(self, name: str) -> None:
-        if self._drag or self._oneshot in {"waving", "jumping", "alarm"}:
-            return
-        self._play_oneshot(name)
+        return pet_motion.play_module_reaction(self, name)
 
     def _look_index(self) -> int | None:
-        if len(self._looks) < 16:
-            return None
-        try:
-            px = self.root.winfo_pointerx()
-            py = self.root.winfo_pointery()
-            wx = self.root.winfo_rootx()
-            wy = self.root.winfo_rooty()
-        except tk.TclError:
-            return None
-        x0, y0, x1, y1 = self._sprite_box
-        cx = wx + (x0 + x1) / 2
-        cy = wy + (y0 + y1) / 2
-        dx = px - cx
-        dy = py - cy
-        dist = math.hypot(dx, dy)
-        active = self._anim in {"peek", "look"} and self._look_target is not None
-        min_dist, max_dist = LOOK_STAY_DISTANCE if active else LOOK_ENTER_DISTANCE
-        if dist < min_dist or dist > max_dist:
-            return None
-        ang = math.degrees(math.atan2(dx, -dy))
-        if ang < 0:
-            ang += 360
-        if active:
-            target_center = self._look_target * LOOK_STEP_DEGREES
-            hold_angle = LOOK_STEP_DEGREES / 2 + LOOK_SECTOR_HYSTERESIS_DEGREES
-            if _angular_distance_degrees(ang, target_center) <= hold_angle:
-                return self._look_target
-        return int((ang + LOOK_STEP_DEGREES / 2) / LOOK_STEP_DEGREES) % LOOK_SECTORS
+        return pet_motion.look_index(self)
 
     def _current_anim(self) -> str:
-        # Pointer interaction is an explicit user action. Keep it ahead of the
-        # ambient waiting/running/review states; otherwise a fresh machine with
-        # no snapshot yet, an in-flight refresh, or an open quota bubble can
-        # calculate a look target but never display any of the 16 look frames.
-        previous = getattr(self, "_look_target", None)
-        self._look_target = self._look_index()
-        if "peek" in self._anims and not self._drag:
-            directional = "_turns" in self._anims
-            turn_back = self._look_target is None
-            if directional and self._anim in ("peek", "look") and self._look_target is not None:
-                # A large change should cross the front of the face. Following the
-                # ring instead would send a horizontal glance over the ceiling.
-                heading = self._look_frame if self._anim == "look" else getattr(self, "_peek_heading", None)
-                if heading is None:
-                    heading = self._look_target
-                depth = 7 if self._anim == "look" else (7 - self._frame if self._reverse_oneshot else self._frame)
-                delta = (self._look_target - heading) % LOOK_SECTORS
-                turn_back = depth > 2 and min(delta, LOOK_SECTORS - delta) >= 5
-                if turn_back:
-                    self._peek_heading = heading
-                elif depth <= 2:
-                    self._peek_heading = self._look_target
-                else:
-                    self._peek_heading = _step_circular_index(heading, self._look_target)
-            elif self._look_target is not None:
-                self._peek_heading = self._look_target
-            elif self._anim == "look":
-                self._peek_heading = getattr(self, "_look_frame", previous)
-            if self._anim == "peek" and self._oneshot == "peek":
-                # Turn around on the displayed frame, even on rapid re-entry.
-                reverse = turn_back
-                if reverse != self._reverse_oneshot:
-                    self._frame = len(self._anims["peek"]) - 1 - self._frame
-                    self._reverse_oneshot = reverse
-            elif (self._oneshot is None and self._look_target is not None
-                  and (previous is None or (directional and self._anim == "settle"))):
-                self._play_oneshot("peek")
-            elif previous is not None and turn_back and self._anim in {"peek", "look"} and self._oneshot is None:
-                self._play_oneshot("peek", reverse=True)
-        resolved = resolve_animation_state(
-            dragging=bool(self._drag),
-            drag_dx=getattr(self, "_drag_dx", 0),
-            oneshot=getattr(self, "_oneshot", None),
-            look_target=self._look_target,
-            snapshot_present=self.snap is not None,
-            busy=getattr(self, "_busy", False),
-            bars_visible=self.bars_visible(),
-            animations=self._anims,
-            quota_enabled=quota_sources_enabled(getattr(self, "enabled", DEFAULT_ENABLED)),
-            current_animation=getattr(self, "_anim", "idle"),
-        )
-        if resolved is not None:
-            return resolved
-        return self.mood()
+        return pet_motion.current_anim(self)
 
     def _current_photo(self):
-        if self._anim == "look":
-            if self._look_frame is not None and len(self._looks) >= LOOK_SECTORS:
-                return self._looks[self._look_frame % len(self._looks)]
-        frames = self._anims.get(self._anim) or self._anims.get("idle") or []
-        if frames:
-            index = self._frame % len(frames)
-            if self._anim == "settle":
-                opening = self._anims.get("_settle_" + getattr(self, "_settle_direction", ""), ())
-                if index < len(opening):
-                    return opening[index]
-            if self._anim == "peek" and getattr(self, "_reverse_oneshot", False):
-                index = len(frames) - 1 - index
-            if self._anim == "peek" and "_turns" in self._anims:
-                heading = getattr(self, "_peek_heading", None)
-                if heading is not None:
-                    return self._anims["_turns"][heading][index]
-            if self._anim == "peek" and "peek" in CLIP_TIMINGS and index >= len(frames) - 2:
-                # Follow a side gaze through the existing three-quarter poses.
-                # On exit, follow the same path back from the last visible angle.
-                heading = getattr(self, "_peek_heading", None)
-                if heading is not None and len(getattr(self, "_looks", ())) >= LOOK_SECTORS:
-                    angle = (heading + 8) % 16 - 8
-                    if 3 <= abs(angle) <= 5:
-                        step = round(abs(angle) * (index - len(frames) + 3) / 3)
-                        return self._looks[step if angle > 0 else -step]
-            return frames[index]
-        mood = self.mood()
-        return self._photos.get(mood) or self._photos.get("idle")
+        return pet_motion.current_photo(self)
 
     def visible_rows(self) -> tuple[str, ...]:
         return visible_quota_rows(BUBBLE_ROWS, self.enabled, self.snap)
@@ -2899,140 +2527,13 @@ class UsagePet:
         self.draw()
 
     def _rebuild_menu(self) -> None:
-        menu = getattr(self, "menu", None)
-        if menu is None or not hasattr(menu, "delete") or not hasattr(menu, "add_command"):
-            return
-        try:
-            menu.delete(0, "end")
-            lang = getattr(self, "language", "zh-CN")
-            _t = lambda key, zh, **values: tr(lang, key, zh, **values)
-            items: list[tuple[str, str, object, str]] = []
+        return context_menu.rebuild_menu(self)
 
-            def add(label: str, command, role: str = "normal") -> None:
-                items.append(("command", label, command, role))
-                menu.add_command(label=label, command=command)
-
-            def separator() -> None:
-                items.append(("separator", "", None, "normal"))
-                menu.add_separator()
-
-            add(_t("menu.pin", "固定 / 取消固定面板"), self.toggle_expand)
-            add(_t("menu.settings", "设置…"), self.open_settings, "primary")
-            available = self.available_panels()
-            if self.active_panel() == "usage":
-                if "clock" in available:
-                    add(_t("menu.to_clock", "切换到时钟"), lambda: self._set_info_panel("clock"))
-                if "quota" in available:
-                    add(_t("menu.to_quota", "切换到额度"), lambda: self._set_info_panel("quota"))
-            elif "quota" in available and "clock" in available:
-                other = "clock" if self.active_panel() == "quota" else "quota"
-                add(
-                    _t("menu.to_clock", "切换到时钟") if other == "clock" else _t("menu.to_quota", "切换到额度"),
-                    lambda p=other: self._set_info_panel(p),
-                )
-            if "usage" in available and self.active_panel() != "usage":
-                add(_t("menu.to_usage", "切换到用量"), lambda: self._set_info_panel("usage"))
-            if "usage" in available:
-                add(_t("menu.open_usage_report", "打开用量报表"), self._open_usage_report)
-            if getattr(self, "clock_enabled", {}).get("timer") and self.active_panel() == "clock":
-                state = clock_module.normalize_clock_state(getattr(self, "clock_state", {}))
-                running = bool(state.get("timer_running"))
-                ringing = bool(state.get("timer_ringing"))
-                timer_label = _t("menu.stop_alarm", "关掉铃声") if ringing else (_t("menu.pause_timer", "暂停闹钟") if running else _t("menu.start_timer", "开始闹钟"))
-                add(timer_label, self._toggle_timer)
-                add(_t("menu.reset_timer", "计时归零"), self._reset_timer)
-            if quota_sources_enabled(getattr(self, "enabled", DEFAULT_ENABLED)):
-                add(_t("menu.refresh", "刷新额度"), self.refresh_now)
-            add(_t("menu.shortcut", "创建桌面快捷方式"), self.install_shortcut)
-            separator()
-            add(_t("menu.data", "打开数据目录"), self.open_data_dir)
-            add(_t("menu.exit", "退出宠物"), self.quit, "danger")
-            self._menu_items = items
-            ui = style()
-            colors = ui_tokens.theme(ui).colors
-            menu.configure(
-                bg=colors["surface_inner"],
-                fg=colors["text_inner"],
-                activebackground=colors["accent_fill"],
-                activeforeground=colors["accent_text"],
-                font=ui["font_ui"],
-                bd=0,
-                relief="flat",
-            )
-        except tk.TclError:
-            return
-
-    def _dismiss_context_menu(self, _event=None, *, restore_focus: bool = True) -> None:
-        popup = getattr(self, "_context_menu", None)
-        self._context_menu = None
-        if popup is not None:
-            try:
-                focused = popup.focus_displayof()
-                return_to = popup._previous_focus if focused is not None and focused.winfo_toplevel() == popup else None
-                popup.destroy()
-                if restore_focus and return_to is not None and not getattr(self, "_closing", False):
-                    self.root.after_idle(lambda: return_to.focus_force() if return_to.winfo_exists() else None)
-            except tk.TclError:
-                pass
-        if popup is not None and not getattr(self, "_closing", False) and not getattr(self, "pinned", False):
-            try:
-                self._schedule_collapse()
-            except (AttributeError, tk.TclError):
-                pass
+    def _dismiss_context_menu(self, _event=None, *, restore_focus: bool=True) -> None:
+        return context_menu.dismiss_context_menu(self, _event, restore_focus=restore_focus)
 
     def _show_context_menu(self, x: int, y: int) -> bool:
-        if not getattr(self, "_menu_items", None) or not hasattr(getattr(self, "root", None), "winfo_screenwidth"):
-            return False
-        self._dismiss_context_menu()
-        skin = ui_tokens.theme(style())
-        colors = skin.colors
-        popup = tk.Toplevel(self.root)
-        popup._previous_focus = self.root.focus_get() or self.canvas
-        self._context_menu = popup
-        popup.withdraw()
-        popup.overrideredirect(True)
-        popup.attributes("-topmost", True)
-        shell = tk.Frame(popup, bg=colors["surface_inner"], highlightbackground=colors["outline"], highlightthickness=1)
-        shell.pack(fill="both", expand=True)
-        header = tk.Frame(shell, bg=colors["surface"])
-        header.pack(fill="x")
-        logo = self._skin_icon_photo(self.skin_id, 28)
-        tk.Label(header, image=logo or "", bg=colors["surface"]).pack(side="left", padx=8, pady=4)
-        tk.Label(header, text=tr(self.language, "menu.title", "宠物菜单"), bg=colors["surface"],
-                 fg=colors["text_strong"], font=skin.font("title"), anchor="w").pack(side="left", fill="x", expand=True)
-        area = window_geometry.work_area(popup, x, y)
-        viewport, body = ui_kit.scrollable(shell, popup, skin, width=240, height=1, background=colors["surface_inner"])
-        buttons = []
-
-        def run(command) -> None:
-            self._dismiss_context_menu(restore_focus=False)
-            command()
-
-        for kind, label, command, role in self._menu_items:
-            if kind == "separator":
-                tk.Frame(body, height=1, bg=colors["outline"]).pack(fill="x", padx=8, pady=4)
-                continue
-            button = ui_kit.settings_button(body, skin, label, lambda action=command: run(action),
-                                            primary=role == "primary", danger=role == "danger",
-                                            anchor="w", justify="left", wraplength=max(72, min(216, area.width - 56)))
-            button.pack(fill="x", padx=4, pady=1)
-            buttons.append(button)
-        popup.bind("<Escape>", self._dismiss_context_menu)
-        def dismiss_without_focus():
-            if self._context_menu is popup and popup.focus_get() is None:
-                self._dismiss_context_menu()
-
-        popup.bind("<FocusOut>", lambda _e=None: popup.after(80, dismiss_without_focus))
-        popup.update_idletasks()
-        viewport.configure(height=max(1, min(body.winfo_reqheight(), area.height - header.winfo_reqheight() - 2)))
-        popup.update_idletasks()
-        width, height, px, py = area.fit(x, y, popup.winfo_reqwidth(), popup.winfo_reqheight())
-        popup.geometry(window_geometry.geometry(width, height, px, py))
-        popup.deiconify()
-        popup.lift()
-        if buttons:
-            buttons[0].focus_force()
-        return True
+        return context_menu.show_context_menu(self, x, y)
 
     def _toggle_timer(self) -> None:
         self._note_activity()
@@ -3094,97 +2595,17 @@ class UsagePet:
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _themed_dialog(self, title: str, *, parent=None, urgent: bool = False):
-        ui = style()
-        skin = ui_tokens.theme(ui)
-        colors = skin.colors
-        owner = parent or self.root
-        previous_focus = owner.focus_get()
-        dlg = tk.Toplevel(owner)
-        dlg.withdraw()
-        dlg.title(title)
-        dlg.attributes("-topmost", True)
-        dlg.resizable(False, False)
-        self._apply_app_icon(dlg)
-        content = self._themed_window_frame(dlg, title, urgent=urgent, portrait=self._skin_icon_photo(self.skin_id, 28))
-        card = tk.Frame(content, bg=colors["surface_inner"], highlightbackground=colors["outline"], highlightthickness=1)
-        card.pack(fill="both", expand=True, padx=12, pady=12)
-        viewport, page = ui_kit.scrollable(card, dlg, skin, width=332, height=1, background=colors["surface_inner"])
-        body = tk.Frame(page, bg=colors["surface_inner"])
-        body.pack(fill="x", padx=12, pady=12)
-        dlg._dialog_scroll = viewport, page
+    def _themed_dialog(self, title: str, *, parent=None, urgent: bool=False):
+        return dialogs.themed_dialog(self, title, parent=parent, urgent=urgent)
 
-        def dismiss(_event=None):
-            active = dlg.focus_displayof()
-            was_active = active is not None and active.winfo_toplevel() == dlg
-            dlg.destroy()
-            if was_active and previous_focus is not None:
-                owner.after_idle(lambda: previous_focus.focus_force() if previous_focus.winfo_exists() else None)
-
-        dlg._dismiss_notice = dismiss
-        dlg._theme_close_action = dismiss
-        dlg.protocol("WM_DELETE_WINDOW", dismiss)
-        return dlg, body, skin
-
-    def _themed_dialog_button(self, parent: tk.Frame, text: str, command, *, primary: bool = False, danger: bool = False) -> tk.Button:
-        return ui_kit.settings_button(parent, ui_tokens.theme(style()), text, command, primary=primary, danger=danger)
+    def _themed_dialog_button(self, parent: tk.Frame, text: str, command, *, primary: bool=False, danger: bool=False) -> tk.Button:
+        return dialogs.themed_dialog_button(self, parent, text, command, primary=primary, danger=danger)
 
     def _show_alarm_banner(self) -> None:
-        if getattr(self, "_closing", False):
-            return
-        existing = getattr(self, "_alarm_dlg", None)
-        if existing is not None:
-            try:
-                if existing.winfo_exists():
-                    existing.lift()
-                    existing.attributes("-topmost", True)
-                    return
-            except tk.TclError:
-                pass
-        title = tr(self.language, "timer.done", "时间到")
-        dlg, body, skin = self._themed_dialog(title, urgent=True)
-        tk.Label(
-            body,
-            text=tr(self.language, "timer.done_body", "倒计时结束"),
-            bg=skin.colors["surface_inner"],
-            fg=skin.colors["danger_inner"],
-            font=skin.font("title"),
-        ).pack(padx=22, pady=(16, 4))
-        tk.Label(
-            body,
-            text=tr(self.language, "timer.done_hint", "点「关掉」或闹钟上的开始按钮即可停止。"),
-            bg=skin.colors["surface_inner"],
-            fg=skin.colors["text_inner"],
-            font=skin.font("body"),
-            wraplength=260,
-            justify="left",
-        ).pack(padx=22, pady=(0, 10))
-        def close(_event=None) -> None:
-            self._dismiss_alarm_banner()
-            if clock_module.normalize_clock_state(getattr(self, "clock_state", {})).get("timer_ringing"):
-                self._toggle_timer()
-
-        dlg._theme_close_action = close
-        btn = self._themed_dialog_button(body, tr(self.language, "timer.stop", "关掉"), close, danger=True)
-        btn.pack(fill="x", pady=(4, 0))
-        dlg.bind("<Return>", close)
-        dlg.bind("<Escape>", close)
-        dlg.protocol("WM_DELETE_WINDOW", close)
-        self._place_themed_window(dlg, self.root)
-        self._alarm_dlg = dlg
-        dlg.after(12000, lambda: close() if dlg.winfo_exists() else None)
+        return dialogs.show_alarm_banner(self)
 
     def _dismiss_alarm_banner(self) -> None:
-        dlg = getattr(self, "_alarm_dlg", None)
-        self._alarm_dlg = None
-        self._alarm_pulses = 0
-        if dlg is None:
-            return
-        try:
-            if dlg.winfo_exists():
-                dlg._dismiss_notice()
-        except tk.TclError:
-            return
+        return dialogs.dismiss_alarm_banner(self)
 
     def _set_timer_mode(self, mode: str) -> None:
         self._note_activity()
@@ -3236,100 +2657,11 @@ class UsagePet:
         self._apply_layout()
         self.draw()
 
-    def _themed_window_frame(self, win: tk.Toplevel, title: str, *, urgent: bool = False, portrait=None) -> tk.Frame:
-        """Install draggable custom chrome derived from the active quota bubble."""
-        ui = style()
-        bubble = ui["bubble_fill"]
-        outline = ui["bubble_outline"]
-        accent = (ui.get("bar_low") or ui["accent"]) if urgent else ui["accent"]
-        title_fg = ui.get("pct") or ui["settings_text"]
-        mark_fg = "#ffffff" if urgent or ui.get("decoration") != "circuit" else "#10243A"
-        mark = "!" if urgent else ("⌁" if ui.get("decoration") == "circuit" else ("♥" if ui.get("decoration") == "bow" else "◆"))
-        win.overrideredirect(True)
-        win.configure(bg=outline)
-        border = tk.Frame(win, bg=ui["settings_bg"], highlightbackground=outline, highlightcolor=outline, highlightthickness=1, bd=0)
-        border.pack(fill="both", expand=True, padx=1, pady=1)
-        titlebar = tk.Frame(border, bg=bubble, cursor="fleur")
-        titlebar.pack(fill="x")
-        if urgent:
-            mark_label = tk.Label(titlebar, text=mark, bg=accent, fg=ui_tokens.legible(mark_fg, accent),
-                                  font=(ui["font_title"][0], 12, "bold"), padx=10, pady=7, cursor="fleur")
-            mark_label.pack(side="left", fill="y")
-        elif portrait is not None:
-            mark_label = tk.Label(titlebar, image=portrait, bg=bubble, bd=0, cursor="fleur")
-            mark_label.pack(side="left", padx=(8, 0), pady=4)
-        else:
-            mark_label = self._theme_decoration_mark(titlebar, ui, bg=bubble, cursor="fleur")
-            mark_label.pack(side="left", padx=(6, 0), pady=2)
-        chrome_skin = ui_tokens.theme(ui)
-        settings_skin = chrome_skin if portrait is not None else None
-        title_font = settings_skin.font("title") if settings_skin is not None else ui["font_title"]
-        title_ink = settings_skin.colors["text_strong"] if settings_skin is not None else title_fg
-        title_label = tk.Label(titlebar, text=title, bg=bubble, fg=title_ink, font=title_font, anchor="w", padx=8, pady=8, cursor="fleur")
-        title_label.pack(side="left", fill="x", expand=True)
-        close = tk.Button(
-            titlebar,
-            text="×",
-            command=lambda: getattr(win, "_theme_close_action", win.destroy)(),
-            bg=bubble,
-            fg=chrome_skin.colors["text_muted"],
-            activebackground=chrome_skin.colors["surface_inner"],
-            activeforeground=chrome_skin.colors["text_strong_inner"],
-            font=settings_skin.font("title") if settings_skin is not None else (ui["font_title"][0], 13, "bold"),
-            relief="flat",
-            bd=0,
-            highlightthickness=2,
-            highlightcolor=chrome_skin.colors["text_strong"],
-            highlightbackground=bubble,
-            takefocus=True,
-            padx=12,
-            pady=4,
-            cursor="hand2",
-        )
-        close.pack(side="right", fill="y")
-        tk.Frame(border, height=2, bg=accent).pack(fill="x")
-        content = tk.Frame(border, bg=ui["settings_bg"])
-        content.pack(fill="both", expand=True)
-        win._theme_close_action = win.destroy
-        drag = {"x": 0, "y": 0}
-
-        def start(event) -> None:
-            drag["x"], drag["y"] = event.x_root - win.winfo_x(), event.y_root - win.winfo_y()
-
-        def move(event) -> None:
-            area = window_geometry.work_area(win, event.x_root, event.y_root)
-            fitted = area.fit(event.x_root - drag["x"], event.y_root - drag["y"],
-                              win.winfo_reqwidth(), win.winfo_reqheight())
-            win.geometry(window_geometry.geometry(*fitted))
-
-        for widget in (titlebar, mark_label, title_label):
-            widget.bind("<ButtonPress-1>", start)
-            widget.bind("<B1-Motion>", move)
-        win.bind("<Escape>", lambda _e: getattr(win, "_theme_close_action", win.destroy)())
-        return content
+    def _themed_window_frame(self, win: tk.Toplevel, title: str, *, urgent: bool=False, portrait=None) -> tk.Frame:
+        return dialogs.themed_window_frame(self, win, title, urgent=urgent, portrait=portrait)
 
     def _place_themed_window(self, win: tk.Toplevel, parent=None, *, position=None, take_focus=True) -> None:
-        try:
-            win.update_idletasks()
-            owner = parent or self._front_parent()
-            owner_x, owner_y = owner.winfo_rootx(), owner.winfo_rooty()
-            area_point = position or (owner_x + owner.winfo_width() // 2, owner_y + owner.winfo_height() // 2)
-            area = window_geometry.work_area(win, *area_point)
-            if hasattr(win, "_dialog_scroll"):
-                viewport, page = win._dialog_scroll
-                chrome = win.winfo_reqheight() - viewport.winfo_reqheight()
-                viewport.configure(height=max(1, min(page.winfo_reqheight(), area.height - chrome - 8)))
-                win.update_idletasks()
-            width, height = win.winfo_reqwidth(), win.winfo_reqheight()
-            x, y = position or (owner_x + max(12, (owner.winfo_width() - width) // 2), owner_y + 48)
-            win.geometry(window_geometry.geometry(*area.fit(x, y, width, height)))
-            win.deiconify()
-            win.lift()
-            win.attributes("-topmost", True)
-            if take_focus:
-                win.focus_force()
-        except tk.TclError:
-            pass
+        return dialogs.place_themed_window(self, win, parent, position=position, take_focus=take_focus)
 
     def _settings_is_open(self) -> bool:
         settings = getattr(self, "_settings", None)
@@ -3344,373 +2676,19 @@ class UsagePet:
         return self.root
 
     def open_settings(self) -> None:
-        self._note_activity()
-        if self._settings is not None and self._settings.winfo_exists():
-            self._sync_setting_vars()
-            point = (self._settings.winfo_rootx(), self._settings.winfo_rooty())
-            self._place_themed_window(self._settings, self.root, position=point)
-            return
-        ui = style()
-        lang = self.language
-        _t = lambda key, zh, **values: tr(lang, key, zh, **values)
-        win = tk.Toplevel(self.root)
-        win.withdraw()
-        self._settings = win
-        window_title = _t("settings.title", f"设置 · v{APP_VERSION}", version=APP_VERSION)
-        win.title(window_title)
-        self._apply_app_icon(win)
-        win.attributes("-topmost", True)
-        win.resizable(False, False)
-        skin = ui_tokens.theme(ui)
-        colors = skin.colors
-        bg, card_bg = colors["surface"], colors["surface_inner"]
-        portrait = self._skin_icon_photo(self.skin_id, 32) or self._skin_icon_photo(DEFAULT_SKIN_ID, 32)
-        window_content = self._themed_window_frame(win, window_title, portrait=portrait)
-        window_content.configure(bg=bg)
-        self._settings_paints: list = []
-        self._skin_chips: dict[str, tk.Button] = {}
-        self._skin_var = tk.StringVar(win, value=self.skin_id)
-
-        shell = tk.Frame(window_content, bg=bg)
-        shell.pack(fill="both", expand=True, padx=ui_tokens.SPACE[3], pady=ui_tokens.SPACE[3])
-        controls = tk.Frame(shell, bg=bg)
-        controls.pack(fill="x", pady=(0, ui_tokens.SPACE[2]))
-
-        def themed_dropdown(parent, value, choices, command):
-            return ui_kit.settings_select(parent, skin, value, choices, command)
-
-        section_labels = {
-            "appearance": _t("section.appearance", "形象"),
-            "clock": _t("section.clock", "时钟板块"),
-            "quota": _t("section.quota", "额度板块"),
-            "usage": _t("section.usage", "Token 用量"),
-            "startup": _t("section.startup", "随软件启动"),
-            "update": _t("section.update", "更新"),
-            "uninstall": _t("section.uninstall", "卸载"),
-        }
-        selected_category = getattr(self, "_settings_category", "appearance")
-        if selected_category not in section_labels:
-            selected_category = "appearance"
-
-        for row, key, label in ((0, "category", "设置分类"), (1, "language", "语言")):
-            tk.Label(controls, text=_t(f"settings.{key}", label), bg=bg,
-                     fg=colors["text"], font=skin.font("body"), anchor="w").grid(
-                         row=row, column=0, sticky="w", padx=(0, 12), pady=(0, 4))
-        controls.columnconfigure(1, weight=1)
-        category_box = themed_dropdown(controls, selected_category, list(section_labels.items()),
-                                       lambda selected: show_page(selected))
-        category_box.grid(row=0, column=1, sticky="ew", pady=(0, 4))
-        language_box = themed_dropdown(controls, self.language, [(key, LANGUAGE_NAMES[key]) for key in SUPPORTED_LANGUAGES],
-                                       lambda selected: change_language(selected))
-        language_box.grid(row=1, column=1, sticky="ew")
-
-        viewport, pages_host = ui_kit.scrollable(shell, win, skin, width=440, height=405)
-        pages: dict[str, tk.Frame] = {}
-        current_page: tk.Frame | None = None
-
-        def heading(key: str) -> None:
-            nonlocal current_page
-            current_page = tk.Frame(pages_host, bg=bg)
-            pages[key] = current_page
-            title_row = tk.Frame(current_page, bg=bg)
-            title_row.pack(fill="x", pady=(0, 8))
-            tk.Frame(title_row, width=4, height=16, bg=colors["accent"]).pack(side="left", padx=(0, 8))
-            tk.Label(title_row, text=section_labels[key], bg=bg, fg=colors["text_strong"],
-                     font=skin.font("title"), anchor="w").pack(side="left", fill="x", expand=True)
-
-        def hint(text: str) -> None:
-            label = tk.Label(current_page, text=text, bg=bg, fg=colors["text_muted"],
-                             font=skin.font("small"), justify="left", anchor="w")
-            label.bind("<Configure>", lambda event: label.configure(wraplength=max(1, event.width - 4)))
-            label.pack(fill="x", pady=(0, 8))
-
-        def card(title: str = "") -> tk.Frame:
-            frame = tk.Frame(current_page, bg=card_bg, highlightbackground=colors["outline"], highlightthickness=1)
-            frame.pack(fill="x", pady=(0, 8))
-            inner = tk.Frame(frame, bg=card_bg)
-            inner.pack(fill="x", padx=12, pady=12)
-            if title:
-                tk.Label(inner, text=title, bg=card_bg, fg=colors["text_strong_inner"],
-                         font=skin.font("title"), anchor="w").pack(fill="x")
-            return inner
-
-        def add_action(parent, text, command, *, primary=False, danger=False):
-            button = ui_kit.settings_button(parent, skin, text, command, primary=primary, danger=danger)
-            button.pack(fill="x", pady=4)
-            return button
-
-        def add_switch(parent, text, var, command) -> None:
-            self._settings_paints.append(ui_kit.settings_switch(parent, skin, text, var, command,
-                                                                 round_rect=canvas_round_rect))
-
-        heading("appearance")
-        current_name = skin_catalog.display_name(load_skin_spec(self.skin_id), lang)
-        hint(_t("settings.theme_active", "当前形象：{name}", name=current_name))
-        chips = tk.Frame(current_page, bg=bg)
-        chips.pack(fill="x", pady=(0, 8))
-        for column in (0, 1):
-            chips.grid_columnconfigure(column, weight=1, uniform="skin-card")
-        self._skin_card_details = {}
-        _compact_cards = None
-
-        def fit_card(widget, compact: bool) -> None:
-            widget.configure(compound="left" if compact else "top", pady=4 if compact else 8,
-                             wraplength=max(40, min(156, widget.winfo_width() - (62 if compact else 24))))
-
-        def resize_cards(event) -> None:
-            nonlocal _compact_cards
-            compact = event.height < 150
-            if compact == _compact_cards:
-                return
-            _compact_cards = compact
-            for sid, chip in self._skin_chips.items():
-                icon = self._skin_icon_photo(sid, 28 if compact else 64)
-                chip.configure(image=icon or "")
-                fit_card(chip, compact)
-
-        for i, spec in enumerate(list_skins()):
-            sid = str(spec["id"])
-            ready = spec["_ready"]
-            icon = self._skin_icon_photo(sid, 64)
-            name = skin_catalog.display_name(spec, lang)
-            tile = tk.Frame(chips, bg=card_bg, highlightbackground=colors["outline"], highlightthickness=2)
-            tile.grid(row=i // 2, column=i % 2, sticky="nsew", padx=(0, 8) if i % 2 == 0 else 0, pady=(0, 8))
-            card_button = ui_kit.settings_button(
-                tile, skin, name, lambda sid=sid, ready=ready: self._pick_skin(sid, ready),
-                image=icon or "", compound="top", wraplength=156, justify="center",
-            )
-            card_button.pack(fill="both", expand=True)
-            card_button.bind("<Configure>", lambda _event, button=card_button: fit_card(button, bool(_compact_cards)))
-            self._skin_chips[sid] = card_button
-            self._skin_card_details[sid] = name, ready
-        viewport.bind("<Configure>", resize_cards, add="+")
-        self._paint_skin_chips()
-        hint(_t("skin.hint", "选择形象会同时更换角色、配色和标识。"))
-
-        heading("clock")
-        inner = card()
-        self._clock_vars = {}
-        clock_labels = {"time": _t("clock.time", "显示时间"), "timer": _t("clock.timer", "闹钟与秒表")}
-        for key in ("time", "timer"):
-            var = tk.BooleanVar(value=self.clock_enabled.get(key, True))
-            self._clock_vars[key] = var
-            add_switch(inner, clock_labels[key], var, lambda k=key: self._on_toggle_clock(k))
-        clock_mod = self._modules.get("clock")
-        clock_perm = clock_mod.spec.permission_hint() if clock_mod is not None else ""
-        permission = f" {clock_perm}。" if lang == "zh-CN" and clock_perm else " " + _t("clock.permission", "")
-        hint(_t("clock.hint", "本地功能，不需要账号。展开后点顶部「时钟 / 额度」切换。闹钟按主题绘制，可倒计时或秒表。时间到会弹窗、跳跃，并响一声短提示音。") + permission)
-
-        heading("quota")
-        self._enabled_vars = {}
-        settings_pools = build_pools(None, language=lang)
-
-        def quota_switches(parent, keys, *, legacy=False) -> None:
-            suffix = _t("quota.legacy_suffix", "（旧套餐）") if legacy else ""
-            for key in keys:
-                var = tk.BooleanVar(value=self.enabled.get(key, DEFAULT_ENABLED[key]))
-                self._enabled_vars[key] = var
-                meta = settings_pools[key]
-                add_switch(parent, f"{meta['title']}{suffix}  {meta['tag']}", var, lambda k=key: self._on_toggle(k))
-
-        quota_switches(card(), (key for key in BUBBLE_ROWS if key not in LEGACY_QUOTA_SOURCE_IDS))
-        hint(_t("quota.legacy_hint", "以下开关仅适用于旧套餐。旧 Cursor 的两种模型各有月额度，由一个开关控制。"))
-        legacy_card = card()
-        quota_switches(legacy_card, (key for key in LEGACY_QUOTA_SOURCE_IDS if key != CURSOR_MODEL_ROWS[1]), legacy=True)
-        hint(_t("quota.x_unsupported", "The X Subscription 的共享周额度暂不支持自动查询。"))
-        quota_help = card()
-        add_action(quota_help, _t("quota.open_grok_usage", "打开 Grok 官方用量页"), lambda: self._open_url(GROK_USAGE_URL))
-        add_action(quota_help, _t("quota.open_faq", "额度帮助与支持范围"), lambda: self._open_url(QUOTA_FAQ_URL))
-        quota_mod = self._modules.get("quota")
-        perm = quota_mod.spec.permission_hint() if quota_mod is not None else ""
-        permission = f" {perm}。" if lang == "zh-CN" and perm else " " + _t("quota.permission", "")
-        hint(_t("quota.hint", "可选信息模块。关掉全部来源后不再显示该板块，桌宠仍可单独使用。") + permission)
-
-        heading("usage")
-        inner = card(_t("usage.collection_group", "采集与隐私"))
-        self._usage_enabled_var = tk.BooleanVar(value=self.usage_state["enabled"])
-        hidden = tk.BooleanVar(value=self.usage_state["hide_projects"])
-        add_switch(inner, _t("usage.enabled", "显示 Token 用量"), self._usage_enabled_var,
-                   lambda: self._set_usage_option("enabled", self._usage_enabled_var.get()))
-        add_switch(inner, _t("usage.hide_projects", "在报表和 CSV 中隐藏项目名"), hidden,
-                   lambda: self._set_usage_option("hide_projects", hidden.get()))
-        hint(_t("usage.permission", "读取 Claude Code、Codex 和 Grok Build 终端的本机记录。"))
-        inner = card(_t("usage.cursor_group", "Grok Build 桌面端与 Grok Bot"))
-        add_action(inner, _t("usage.cursor_export", "打开 Cursor 用量导出页"),
-                   lambda: self._open_url(local_usage_sources.CURSOR_EXPORT_URL))
-        add_action(inner, _t("usage.cursor_import", "导入 Cursor 用量 CSV…"), self._import_cursor_usage)
-        hint(_t("usage.cursor_import_hint",
-                "这两款不在本机记录每轮 Token。在 Cursor 官网 Dashboard → Usage 选好日期范围，点 Export CSV，再在这里导入。"
-                "新文件替换上次导入，不会重复计算；超过 7 天未更新时，用量面板会提醒。"))
-        inner = card(_t("usage.budget_group", "预算与估算"))
-        estimate = tk.BooleanVar(value=self.usage_state.get("estimate_cost", False))
-        add_switch(inner, _t("usage.estimate_cost", "显示 API 等价费用估算"), estimate,
-                   lambda: self._set_usage_estimate(estimate.get()))
-        tk.Label(inner, text=_t("usage.day_start", "一天从几点开始"), bg=card_bg,
-                 fg=colors["text_inner"], font=skin.font("body")).pack(anchor="w")
-        choices = [(str(hour), f"{hour}:00") for hour in range(7)]
-        timing = tk.Frame(inner, bg=card_bg)
-        timing.pack(fill="x", pady=(4, 0))
-        themed_dropdown(timing, str(self.usage_state["day_start"]), choices,
-                        lambda hour: self._set_usage_option("day_start", int(hour))).pack(side="left", fill="x", expand=True)
-        self._usage_budget_button = ui_kit.settings_button(timing, skin, self._usage_budget_button_text(), self._edit_usage_budget)
-        self._usage_budget_button.pack(side="right", padx=(8, 0))
-        hint(_t("usage.day_start_hint", "这个时间之前的用量算作前一天。"))
-        export = card(_t("usage.export_group", "导出"))
-        export_row = tk.Frame(export, bg=card_bg)
-        export_row.pack(fill="x", pady=(8, 0))
-        export_range = tk.StringVar(value="30")
-        ranges = [(value, _t(f"report.{key}", caption)) for value, key, caption in
-                  (("7", "week", "近 7 天"), ("30", "month", "近 30 天"),
-                   ("90", "quarter", "近 90 天"), ("all", "all", "全部"))]
-        themed_dropdown(export_row, export_range.get(), ranges, export_range.set).pack(side="left", fill="x", expand=True)
-        ui_kit.settings_button(export_row, skin, _t("usage.csv_export", "导出 CSV…"),
-                               lambda: self._export_usage_csv(export_range.get())).pack(side="right", padx=(8, 0))
-        add_action(card(), _t("usage.clear", "清除用量数据"), self._confirm_clear_usage, danger=True)
-
-        heading("startup")
-        inner = card()
-        self._grok_start_var = tk.BooleanVar(value=grok_autostart_on())
-        self._cursor_start_var = tk.BooleanVar(value=cursor_autostart_on())
-        self._chatgpt_start_var = tk.BooleanVar(value=chatgpt_autostart_on())
-        self._claude_start_var = tk.BooleanVar(value=claude_autostart_on())
-        add_switch(inner, _t("startup.grok", "随 Grok Build 启动"), self._grok_start_var, self._on_toggle_grok_start)
-        add_switch(inner, _t("startup.cursor", "随 Cursor 启动"), self._cursor_start_var, self._on_toggle_cursor_start)
-        add_switch(inner, _t("startup.chatgpt", "随 ChatGPT 桌面版启动"), self._chatgpt_start_var, self._on_toggle_chatgpt_start)
-        add_switch(inner, _t("startup.claude", "随 Claude 桌面版启动"), self._claude_start_var, self._on_toggle_claude_start)
-        hint(_t("startup.hint", "打开已勾选的桌面程序后几秒内出现。只看进程名，不读命令行，也不读账号。Claude Code 与桌面版同名，打开命令行时也可能出现。"))
-
-        heading("update")
-        inner = card()
-        self._check_updates_var = tk.BooleanVar(value=self.check_updates)
-        add_switch(inner, _t("update.check_start", "启动后检查 GitHub 新版本"), self._check_updates_var, self._on_toggle_check_updates)
-        self._update_status = tk.Label(
-            inner,
-            text=self._update_status_text(),
-            bg=card_bg,
-            fg=colors["text_muted_inner"],
-            font=skin.font("small"),
-            wraplength=360,
-            justify="left",
-            anchor="w",
-        )
-        self._update_status.pack(fill="x", pady=(4, 4))
-        self._update_check_button = add_action(inner, _t("update.check_now", "现在检查"),
-                                               lambda: self._check_update_now(manual=True))
-        self._update_install_button = add_action(inner, "", self._apply_update, primary=True)
-        self._refresh_update_status()
-        hint(_t("update.hint", "只从 GitHub Release 下载官方 zip，校验 SHA256 后才会替换。不会静默安装。源码运行只能打开网页，不会改源码目录。"))
-
-        heading("uninstall")
-        inner = card()
-        add_action(inner, _t("uninstall.action", "清除本机数据并退出"), self._confirm_purge, danger=True)
-        hint(_t("uninstall.hint", "删除自启、桌面快捷方式、额度快照和本地用量数据，然后退出。"))
-
-        def show_page(selected: str) -> None:
-            self._settings_category = selected
-            for key, page in pages.items():
-                page.pack_forget()
-                if key == selected:
-                    page.pack(fill="both", expand=True)
-            viewport.yview_moveto(0)
-
-        def change_language(selected: str) -> None:
-            if selected == self.language:
-                return
-            self.language = selected
-            self.persist()
-            self._rebuild_menu()
-            self.draw()
-            self._replace_settings_window()
-
-        show_page(selected_category)
-
-        win._theme_close_action = win.destroy
-        restore_geometry = getattr(self, "_settings_restore_geometry", None)
-        self._settings_restore_geometry = None
-        self._place_themed_window(win, self.root, position=restore_geometry)
-        win.update_idletasks()
-        win.deiconify()
-        win.lift()
-        category_box.focus_force()
-        last_area = window_geometry.work_area(win, win.winfo_rootx(), win.winfo_rooty())
-        display_watch = None
-
-        def follow_display():
-            nonlocal last_area, display_watch
-            point = (win.winfo_rootx(), win.winfo_rooty())
-            area = window_geometry.work_area(win, *point)
-            if area != last_area:
-                last_area = area
-                self._place_themed_window(win, self.root, position=point, take_focus=False)
-            display_watch = win.after(1000, follow_display)
-
-        def stop_display_watch(event=None):
-            if event is not None and event.widget is win and display_watch is not None:
-                win.after_cancel(display_watch)
-
-        display_watch = win.after(1000, follow_display)
-        win.bind("<Destroy>", stop_display_watch, add="+")
+        settings_window.open_settings(self)
 
     def _replace_settings_window(self) -> None:
-        old = getattr(self, "_settings", None)
-        geometry = None
-        if old is not None:
-            try:
-                if old.winfo_exists():
-                    geometry = (old.winfo_rootx(), old.winfo_rooty())
-            except tk.TclError:
-                old = None
-        self._settings = None
-        self._settings_restore_geometry = geometry
-        self.open_settings()
-        if old is not None and old is not self._settings:
-            try:
-                old.destroy()
-            except tk.TclError:
-                pass
+        settings_window.replace_settings_window(self)
 
     def _paint_skin_chips(self) -> None:
-        colors = ui_tokens.theme(style()).colors
-        for sid, chip in getattr(self, "_skin_chips", {}).items():
-            if not chip.winfo_exists():
-                continue
-            name, ready = self._skin_card_details[sid]
-            selected = sid == self.skin_id
-            status = (tr(self.language, "skin.current", "当前使用") if selected else
-                      "" if ready else tr(self.language, "skin.missing", "素材缺失"))
-            chip.configure(text=f"{name}\n{status}" if status else name)
-            chip.master.configure(highlightbackground=colors["accent_inner"] if selected else colors["outline"])
+        settings_window.paint_skin_chips(self)
 
     def _pick_skin(self, skin_id: str, ready: bool) -> None:
-        self._skin_var.set(skin_id)
-        if not ready:
-            self._on_skin()
-            self._paint_skin_chips()
-            return
-        self._on_skin()
-        self._paint_skin_chips()
+        settings_window.pick_skin(self, skin_id, ready)
 
     def _sync_setting_vars(self) -> None:
-        if not hasattr(self, "_grok_start_var"):
-            return
-        self._grok_start_var.set(grok_autostart_on())
-        self._cursor_start_var.set(cursor_autostart_on())
-        if hasattr(self, "_chatgpt_start_var"):
-            self._chatgpt_start_var.set(chatgpt_autostart_on())
-        if hasattr(self, "_claude_start_var"):
-            self._claude_start_var.set(claude_autostart_on())
-        if hasattr(self, "_check_updates_var"):
-            self._check_updates_var.set(self.check_updates)
-        self._refresh_update_status()
-        if hasattr(self, "_skin_var"):
-            self._skin_var.set(self.skin_id)
-        for key, var in self._enabled_vars.items():
-            var.set(self.enabled.get(key, True))
-        for key, var in getattr(self, "_clock_vars", {}).items():
-            var.set(self.clock_enabled.get(key, True))
-        for paint in getattr(self, "_settings_paints", []):
-            paint()
-        self._paint_skin_chips()
+        settings_window.sync_setting_vars(self)
 
     def _on_skin(self) -> None:
         want = str(self._skin_var.get() or "")
@@ -3948,7 +2926,7 @@ class UsagePet:
                 subprocess.Popen(
                     ["cmd", "/c", "start", "", url],
                     close_fds=True,
-                    creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
+                    creationflags=pet_runtime.DETACHED_PROCESS | pet_runtime.CREATE_NEW_PROCESS_GROUP,
                 )
             elif sys.platform == "darwin":
                 subprocess.Popen(["open", url], start_new_session=True)
@@ -4082,70 +3060,10 @@ class UsagePet:
         self._toast(text)
 
     def _toast(self, text: str) -> None:
-        title = tr(self.language, "generic.notice", "提示")
-        parent = self._front_parent()
-        dlg, body, skin = self._themed_dialog(title, parent=parent)
-        message = tk.Label(
-            body,
-            text=text,
-            bg=skin.colors["surface_inner"],
-            fg=skin.colors["text_inner"],
-            font=skin.font("body"),
-            wraplength=280,
-            justify="left",
-        )
-        message.pack(fill="x", pady=(0, 12))
-        message.bind("<Configure>", lambda event: message.configure(wraplength=max(1, event.width - 4)))
-        btn = self._themed_dialog_button(body, tr(self.language, "generic.ok", "好"), dlg._dismiss_notice, primary=True)
-        btn.pack(fill="x")
-        dlg.bind("<Return>", dlg._dismiss_notice)
-        dlg.transient(parent)
-        self._place_themed_window(dlg, parent)
+        return dialogs.toast(self, text)
 
     def _confirm_purge(self) -> None:
-        remove_program = validated_self_delete_dir() is not None
-        parent = self._settings if self._settings is not None and self._settings.winfo_exists() else self.root
-        title = tr(self.language, "purge.title", "清除本机数据")
-        dlg, body, skin = self._themed_dialog(title, parent=parent, urgent=True)
-        message = tk.Label(
-            body,
-            text=tr(self.language, "purge.body_portable" if remove_program else "purge.body_source", (
-                "将删除自启、桌面快捷方式、额度快照和本地用量数据，然后退出宠物。\n"
-                "不会动 Grok / Cursor / Codex / Claude 的登录。\n"
-                + (
-                    "退出后会自动删除整个便携程序文件夹。"
-                    if remove_program
-                    else "源码 clone 或未验证目录请自行删除。"
-                )
-            )),
-            bg=skin.colors["surface_inner"],
-            fg=skin.colors["text_inner"],
-            font=skin.font("body"),
-            wraplength=300,
-            justify="left",
-        )
-        message.pack(fill="x", pady=(0, 14))
-        message.bind("<Configure>", lambda event: message.configure(wraplength=max(1, event.width - 4)))
-        row = tk.Frame(body, bg=skin.colors["surface_inner"])
-        row.pack(fill="x")
-
-        def cancel() -> None:
-            dlg._dismiss_notice()
-
-        def confirm() -> None:
-            dlg.destroy()
-            self._run_purge()
-
-        dlg._theme_close_action = cancel
-        cancel_button = self._themed_dialog_button(row, tr(self.language, "generic.cancel", "取消"), cancel)
-        cancel_button.pack(fill="x", pady=(0, 8))
-        confirm_text = tr(self.language, "purge.full", "完整卸载并退出") if remove_program else tr(self.language, "purge.clear", "清除并退出")
-        self._themed_dialog_button(row, confirm_text, confirm, danger=True).pack(fill="x")
-        dlg.bind("<Escape>", lambda _e: cancel())
-        dlg.transient(parent)
-        self._place_themed_window(dlg, parent)
-        dlg.grab_set()
-        cancel_button.focus_force()
+        return dialogs.confirm_purge(self)
 
     def _run_purge(self) -> None:
         if hasattr(self, "_usage"):
@@ -4184,7 +3102,7 @@ class UsagePet:
                 subprocess.Popen(
                     ["explorer.exe", path],
                     close_fds=True,
-                    creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
+                    creationflags=pet_runtime.DETACHED_PROCESS | pet_runtime.CREATE_NEW_PROCESS_GROUP,
                 )
             elif sys.platform == "darwin":
                 subprocess.Popen(["open", path], start_new_session=True)
@@ -4593,76 +3511,7 @@ class UsagePet:
         self.draw()
 
     def animate(self) -> None:
-        self._tick += 1
-        now = time.monotonic()
-        elapsed_ms = (now - self._last_anim_at) * 1000.0
-        self._last_anim_at = now
-        self._maybe_idle_wave(now)
-        name = self._current_anim()
-        frames = self._anims.get(name) or []
-        if name != self._anim:
-            self._anim = name
-            self._frame = 0
-            self._frame_acc = 0.0
-            self._look_acc = 0.0
-            if name == "look":
-                self._look_frame = self._look_target
-                if "_turns" in self._anims and getattr(self, "_peek_heading", None) is not None:
-                    self._look_frame = self._peek_heading
-        else:
-            if name == "look" and self._look_target is not None:
-                if self._look_frame is None:
-                    self._look_frame = self._look_target
-                steps, self._look_acc = _frame_clock_steps(
-                    self._look_acc,
-                    elapsed_ms,
-                    LOOK_TRANSITION_MS,
-                )
-                for _ in range(min(steps, LOOK_SECTORS)):
-                    if self._look_frame == self._look_target:
-                        break
-                    self._look_frame = _step_circular_index(
-                        self._look_frame,
-                        self._look_target,
-                    )
-            elif frames:
-                timing = CLIP_TIMINGS.get(name)
-                if timing and len(timing) == len(frames) and self._oneshot == name:
-                    steps, self._frame_acc = _clip_steps(
-                        self._frame_acc, elapsed_ms, timing, self._frame, self._reverse_oneshot)
-                else:
-                    steps, self._frame_acc = _frame_clock_steps(
-                        self._frame_acc, elapsed_ms, ANIM_MS.get(name, 200))
-                last = len(frames) - 1
-                if steps and self._oneshot == name and name in ONESHOT_ANIMS:
-                    next_frame = self._frame + steps
-                    if next_frame > last:
-                        self._frame = last
-                        self._frame_acc = 0.0
-                        if self._oneshot == name:
-                            self._oneshot = None
-                    else:
-                        self._frame = next_frame
-                elif steps:
-                    self._frame = (self._frame + steps) % len(frames)
-        if getattr(self, "clock_enabled", {}).get("timer"):
-            was_ringing = bool(clock_module.normalize_clock_state(getattr(self, "clock_state", {})).get("timer_ringing"))
-            self.clock_state = clock_module.advance_timer(getattr(self, "clock_state", {}), time.time())
-            if self.clock_state.get("timer_ringing") and not was_ringing:
-                self._raise_alarm()
-                self.persist()
-            elif self.clock_state.get("timer_ringing") and not self._drag:
-                pulses = getattr(self, "_alarm_pulses", 0)
-                if self._oneshot is None and pulses < (1 if "alarm" in self._anims else 4):
-                    self._play_alarm_pulse()
-        self._draw_frame()
-        self.root.after(TICK_MS, self.animate)
-        host = getattr(self, "_modules", None)
-        interval = host.refresh_ms(self.enabled) if host is not None else (
-            REFRESH_MS if quota_sources_enabled(self.enabled) else None
-        )
-        if interval and self._tick * TICK_MS % interval < TICK_MS:
-            self.refresh_now()
+        return pet_motion.animate(self)
 
     def draw(self) -> None:
         """Repaint everything: the sprite and the panels drawn over it."""
@@ -4682,42 +3531,7 @@ class UsagePet:
             self._draw_overlay()
 
     def _draw_sprite(self) -> None:
-        c = self.canvas
-        sprite_y = self._sprite_y
-        cx = self._win_w // 2
-        photo = self._current_photo()
-        item = getattr(self, "_sprite_item", None)
-        if photo is not None:
-            h = photo.height()
-            w = photo.width()
-            center = (cx, sprite_y + h // 2)
-            if item is not None and c.type(item) == "image":
-                if getattr(self, "_sprite_center", None) != center:
-                    c.coords(item, *center)
-                if getattr(self, "_sprite_photo", None) is not photo:
-                    c.itemconfigure(item, image=photo)
-            else:
-                c.delete(SPRITE_TAG)
-                item = c.create_image(*center, image=photo, tags=(SPRITE_TAG,))
-                c.tag_lower(item)
-            self._sprite_item, self._sprite_photo, self._sprite_center = item, photo, center
-            self._sprite_box = (cx - w // 2, sprite_y, cx + w // 2, sprite_y + h)
-            return
-        c.delete(SPRITE_TAG)
-        self._sprite_item = self._sprite_photo = self._sprite_center = None
-        c.create_oval(
-            cx - 48,
-            sprite_y + 20,
-            cx + 48,
-            sprite_y + 120,
-            fill="#f7f7f7",
-            outline="#222",
-            width=2,
-            tags=(SPRITE_TAG,),
-        )
-        c.create_text(cx, sprite_y + 70, text=":)", font=("Segoe UI", 18, "bold"), tags=(SPRITE_TAG,))
-        c.tag_lower(SPRITE_TAG)
-        self._sprite_box = (cx - 48, sprite_y + 20, cx + 48, sprite_y + 120)
+        return pet_motion.draw_sprite(self)
 
     def _overlay_key(self) -> tuple:
         """Everything the overlay shows that can change between draw() calls.
@@ -5161,7 +3975,7 @@ def main() -> None:
         UsagePet(preview_snapshot=visual_smoke_snapshot(), auto_close_ms=3000).run()
         return
     if "--hook" in args:
-        launch_detached()
+        pet_runtime.launch_detached()
         return
     if "--watch" in args:
         import watch_apps

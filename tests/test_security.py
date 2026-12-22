@@ -23,6 +23,7 @@ _HOME_PATCH.start()
 
 import fetch_usage as fu  # noqa: E402
 import pet  # noqa: E402
+import pet_runtime  # noqa: E402
 import skin_catalog as skins  # noqa: E402
 
 
@@ -210,9 +211,9 @@ class GrokHookOwnershipTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.hook_file = Path(self.tmp.name) / "usage-pet.json"
-        self.file_patch = mock.patch.object(pet, "HOOK_FILE", self.hook_file)
-        self.command_patch = mock.patch.object(pet, "hook_command", return_value="our-command")
-        self.launcher_patch = mock.patch.object(pet, "launcher_bat", return_value=None)
+        self.file_patch = mock.patch.object(pet_runtime, "HOOK_FILE", self.hook_file)
+        self.command_patch = mock.patch.object(pet_runtime, "hook_command", return_value="our-command")
+        self.launcher_patch = mock.patch.object(pet_runtime, "launcher_bat", return_value=None)
         self.file_patch.start()
         self.command_patch.start()
         self.launcher_patch.start()
@@ -227,21 +228,21 @@ class GrokHookOwnershipTests(unittest.TestCase):
         pet.install_hook()
 
         payload = json.loads(self.hook_file.read_text(encoding="utf-8"))
-        self.assertEqual(payload["managedBy"], pet.GROK_HOOK_MARKER)
+        self.assertEqual(payload["managedBy"], pet_runtime.GROK_HOOK_MARKER)
         self.assertTrue(pet.grok_autostart_on())
 
         pet.uninstall_hook()
         self.assertFalse(self.hook_file.exists())
 
     def test_legacy_exact_hook_is_migrated_to_owned_format(self) -> None:
-        legacy = pet._grok_hook_payload("our-command")
+        legacy = pet_runtime._grok_hook_payload("our-command")
         legacy.pop("managedBy")
         self.hook_file.write_text(json.dumps(legacy), encoding="utf-8")
 
         pet.install_hook()
 
         payload = json.loads(self.hook_file.read_text(encoding="utf-8"))
-        self.assertEqual(payload["managedBy"], pet.GROK_HOOK_MARKER)
+        self.assertEqual(payload["managedBy"], pet_runtime.GROK_HOOK_MARKER)
 
     def test_third_party_or_invalid_hook_is_never_overwritten_or_deleted(self) -> None:
         for original in (
@@ -263,9 +264,9 @@ class CursorHookTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.hooks_file = Path(self.tmp.name) / "hooks.json"
-        self.file_patch = mock.patch.object(pet, "CURSOR_HOOK_FILE", self.hooks_file)
+        self.file_patch = mock.patch.object(pet_runtime, "CURSOR_HOOK_FILE", self.hooks_file)
         self.command_patch = mock.patch.object(
-            pet, "cursor_hook_command", return_value=r"C:\Apps\GrokUsagePet\start_pet.bat"
+            pet_runtime, "cursor_hook_command", return_value=r"C:\Apps\GrokUsagePet\start_pet.bat"
         )
         self.file_patch.start()
         self.command_patch.start()
@@ -481,10 +482,10 @@ class PurgeResidueTests(unittest.TestCase):
         (self.desktop / "Grok额度宠物.lnk").write_text("shortcut", encoding="utf-8")
         (self.desktop / "notes.txt").write_text("keep", encoding="utf-8")
         grok_command = (
-            str(pet.launcher_bat().resolve()) if pet.launcher_bat() else pet.hook_command()
+            str(pet_runtime.launcher_bat().resolve()) if pet_runtime.launcher_bat() else pet_runtime.hook_command()
         )
         self.grok_hook.write_text(
-            json.dumps(pet._grok_hook_payload(grok_command)),
+            json.dumps(pet_runtime._grok_hook_payload(grok_command)),
             encoding="utf-8",
         )
         self.hooks.write_text(
@@ -509,10 +510,10 @@ class PurgeResidueTests(unittest.TestCase):
         self.auth.write_text('{"account": {"key": "secret"}}', encoding="utf-8")
         self.patches = [
             mock.patch.object(pet, "DATA_DIR", self.data),
-            mock.patch.object(pet, "HOOK_FILE", self.grok_hook),
-            mock.patch.object(pet, "CURSOR_HOOK_FILE", self.hooks),
+            mock.patch.object(pet_runtime, "HOOK_FILE", self.grok_hook),
+            mock.patch.object(pet_runtime, "CURSOR_HOOK_FILE", self.hooks),
             mock.patch.object(pet, "desktop_dir", return_value=self.desktop),
-            mock.patch.object(pet, "cursor_hook_command", return_value="our.bat"),
+            mock.patch.object(pet_runtime, "cursor_hook_command", return_value="our.bat"),
             mock.patch.object(pet, "stop_app_processes", return_value=["101", "202"]),
             mock.patch.object(pet.subprocess, "run", side_effect=self._fake_schtasks),
         ]

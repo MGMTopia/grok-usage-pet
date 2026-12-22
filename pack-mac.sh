@@ -10,6 +10,7 @@ python3 -m PyInstaller --noconfirm --clean --windowed --onedir \
   --add-data "skins:skins" \
   --hidden-import fetch_usage \
   --hidden-import watch_apps \
+  --hidden-import pet_runtime \
   --hidden-import skin_catalog \
   --hidden-import PIL._tkinter_finder \
   --exclude-module numpy \
