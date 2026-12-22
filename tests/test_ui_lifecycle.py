@@ -155,11 +155,11 @@ class UiLifecycleTests(unittest.TestCase):
     def test_toast_does_not_steal_the_mouse_with_grab(self) -> None:
         import ast
 
-        source = (Path(__file__).resolve().parents[1] / "pet.py").read_text(encoding="utf-8")
+        source = (Path(__file__).resolve().parents[1] / "dialogs.py").read_text(encoding="utf-8")
         tree = ast.parse(source)
         toast = None
         for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef) and node.name == "_toast":
+            if isinstance(node, ast.FunctionDef) and node.name == "toast":
                 toast = node
                 break
         self.assertIsNotNone(toast)
