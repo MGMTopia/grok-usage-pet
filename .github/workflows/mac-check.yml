@@ -112,3 +112,11 @@ jobs:
           name: mac-check
           path: mac-check
           retention-days: 14
+
+      - name: Fail if any check failed
+        if: always()
+        run: |
+          for outcome in "${{ steps.tests.outcome }}" "${{ steps.smoke.outcome }}" "${{ steps.shots.outcome }}" \
+                         "${{ steps.visual.outcome }}" "${{ steps.pack.outcome }}" "${{ steps.packaged.outcome }}"; do
+            test "$outcome" = success || { echo "a check failed; see the summary and the mac-check artifact"; exit 1; }
+          done
