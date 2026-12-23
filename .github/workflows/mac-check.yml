@@ -1,0 +1,114 @@
+name: macOS check
+
+# Experimental: macOS is not a shipped platform. Run by hand from the Actions
+# tab (or by pushing to a ci/mac-* branch) to see how the app fares on a Mac:
+# tests, a source smoke run, a packaged build and screenshots of every skin.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["ci/mac-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Show the machine
+        run: |
+          sw_vers
+          uname -m
+          python -c "import sys, tkinter; print(sys.version); print('Tk', tkinter.TkVersion)"
+          system_profiler SPDisplaysDataType | grep -E "Resolution|Retina|Scale" || true
+
+      # requirements-build.lock only holds Windows wheel hashes, so this pins
+      # the same versions without hashes. Fine for a check; not for a release.
+      - name: Install dependencies
+        run: python -m pip install "Pillow==13.0.0" "PyInstaller==6.22.3" "pyinstaller-hooks-contrib==2026.10"
+
+      - name: Run offline tests
+        id: tests
+        continue-on-error: true
+        run: |
+          mkdir -p mac-check
+          python -m unittest discover -s tests -v 2>&1 | tee mac-check/tests.log
+          exit "${PIPESTATUS[0]}"
+
+      - name: Smoke test from source
+        id: smoke
+        continue-on-error: true
+        run: python pet.py --smoke-test 2>&1 | tee mac-check/smoke-source.log; exit "${PIPESTATUS[0]}"
+
+      - name: Screenshots of every skin, language and panel
+        id: shots
+        continue-on-error: true
+        run: python .github/mac/capture_panels.py . mac-check/screens 2>&1 | tee mac-check/screens.log; exit "${PIPESTATUS[0]}"
+
+      - name: Visual smoke test from source
+        id: visual
+        continue-on-error: true
+        run: |
+          set +e
+          python pet.py --visual-smoke-test > mac-check/visual-source.log 2>&1 &
+          pid=$!
+          sleep 2
+          screencapture -x mac-check/visual-source-desktop.png || true
+          wait "$pid"; code=$?
+          echo "exit $code" >> mac-check/visual-source.log
+          exit "$code"
+
+      - name: Package with pack-mac.sh
+        id: pack
+        continue-on-error: true
+        run: bash pack-mac.sh 2>&1 | tail -40 | tee mac-check/pack.log; exit "${PIPESTATUS[0]}"
+
+      - name: Smoke tests of the packaged app
+        id: packaged
+        continue-on-error: true
+        run: |
+          set +e
+          app=release/GrokUsagePet-mac/GrokUsagePet
+          ls -la release/GrokUsagePet-mac | head -20 > mac-check/packaged.log
+          "$app" --smoke-test >> mac-check/packaged.log 2>&1; smoke=$?
+          echo "smoke exit $smoke" >> mac-check/packaged.log
+          "$app" --visual-smoke-test >> mac-check/packaged.log 2>&1 &
+          pid=$!
+          sleep 2
+          screencapture -x mac-check/visual-packaged-desktop.png || true
+          wait "$pid"; visual=$?
+          echo "visual exit $visual" >> mac-check/packaged.log
+          cat mac-check/packaged.log
+          test "$smoke" -eq 0 && test "$visual" -eq 0
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## macOS check"
+            echo "| Step | Result |"
+            echo "|---|---|"
+            echo "| Offline tests | ${{ steps.tests.outcome }} |"
+            echo "| Smoke test (source) | ${{ steps.smoke.outcome }} |"
+            echo "| Screenshots | ${{ steps.shots.outcome }} |"
+            echo "| Visual smoke (source) | ${{ steps.visual.outcome }} |"
+            echo "| Package | ${{ steps.pack.outcome }} |"
+            echo "| Packaged app smoke tests | ${{ steps.packaged.outcome }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          tail -5 mac-check/tests.log >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: mac-check
+          path: mac-check
+          retention-days: 14

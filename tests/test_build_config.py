@@ -121,13 +121,23 @@ class BuildConfigTests(unittest.TestCase):
         self.assertIn("--draft=false", workflow)
 
     def test_workflows_pin_actions_to_commit_shas(self) -> None:
-        for name in ("test.yml", "release.yml"):
+        for name in ("test.yml", "release.yml", "mac-check.yml"):
             workflow = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
             uses = re.findall(r"^\s*-?\s*uses:\s*([^\s#]+)", workflow, flags=re.MULTILINE)
             self.assertTrue(uses, name)
             for action in uses:
                 revision = action.rsplit("@", 1)[-1]
                 self.assertRegex(revision, r"^[0-9a-f]{40}$", f"{name}: {action}")
+
+    def test_mac_pack_script_bundles_every_spec_module(self) -> None:
+        spec = (ROOT / "GrokUsagePet.spec").read_text(encoding="utf-8")
+        block = spec.split("hiddenimports=[", 1)[1].split("]", 1)[0]
+        spec_modules = set(re.findall(r"'([\w.]+)'", block))
+        script = (ROOT / "pack-mac.sh").read_text(encoding="utf-8")
+        listed = script.split("for module in", 1)[1].split("; do", 1)[0]
+        mac_modules = set(listed.replace("\\", " ").split())
+        self.assertTrue(spec_modules)
+        self.assertEqual(spec_modules - mac_modules, set())
 
 
 if __name__ == "__main__":
